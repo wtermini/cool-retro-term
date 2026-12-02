@@ -725,10 +725,10 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         let carets = terminal.subviews.filter { String(describing: type(of: $0)) == "CaretView" }
         NSLog("cool-retro-term: blink check: %d caret view(s), hidden: %@", carets.count,
               carets.map { $0.isHidden ? "yes" : "no" }.joined(separator: ","))
+        let savedPhase = cursorBlinkVisible
+        defer { cursorBlinkVisible = savedPhase }
         for visible in [true, false] {
-            let hidden = visible ? [] : carets.filter { !$0.isHidden }
-            hidden.forEach { $0.isHidden = true }
-            defer { hidden.forEach { $0.isHidden = false } }
+            cursorBlinkVisible = visible
             let phase = visible ? "on" : "off"
 
             if let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -737,6 +737,7 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
                 context.setFillColor(CGColor(gray: 0, alpha: 1))
                 context.fill(CGRect(x: 0, y: 0, width: width, height: height))
                 terminal.displayIgnoringOpacity(terminal.bounds, in: NSGraphicsContext(cgContext: context, flipped: false))
+                drawCursor(in: context)
                 if let image = context.makeImage(),
                    let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
                     try? png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("blink-display-\(phase).png"))
@@ -744,6 +745,14 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
             }
             if let rep = terminal.bitmapImageRepForCachingDisplay(in: terminal.bounds) {
                 terminal.cacheDisplay(in: terminal.bounds, to: rep)
+                if let context = NSGraphicsContext(bitmapImageRep: rep)?.cgContext {
+                    // The rep may have more pixels than points.
+                    context.saveGState()
+                    context.scaleBy(x: CGFloat(rep.pixelsWide) / max(size.width, 1),
+                                    y: CGFloat(rep.pixelsHigh) / max(size.height, 1))
+                    drawCursor(in: context)
+                    context.restoreGState()
+                }
                 if let png = rep.representation(using: .png, properties: [:]) {
                     try? png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("blink-cache-\(phase).png"))
                 }
@@ -772,6 +781,35 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         return context.makeImage()
     }
 
+    /// Draws the cursor into a capture of the terminal (in its points, not
+    /// flipped). SwiftTerm draws its cursor in a layer of its own, which a
+    /// capture leaves out, so the CRT image had no cursor at all. Its caret
+    /// view still says where the cursor is: in the terminal while the
+    /// cursor is shown, sized to the cell under it. Nothing is drawn in the
+    /// "off" half of a blink.
+    private func drawCursor(in context: CGContext) {
+        guard cursorBlinkVisible,
+              let caret = terminal.subviews.first(where: { String(describing: type(of: $0)) == "CaretView" }),
+              caret.superview === terminal, !caret.isHidden else { return }
+        let cell = caret.frame
+        guard cell.width > 0, cell.height > 0 else { return }
+        let rect: CGRect
+        switch terminal.programCursorStyle ?? terminal.userCursorStyle {
+        case .blinkBar, .steadyBar:
+            rect = CGRect(x: cell.minX, y: cell.minY, width: max(1.5, cell.height * 0.1), height: cell.height)
+        case .blinkUnderline, .steadyUnderline:
+            rect = CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: max(1.5, cell.height * 0.12))
+        default:
+            rect = cell
+        }
+        context.saveGState()
+        // Inverted, so a character under a block cursor still shows.
+        context.setBlendMode(.difference)
+        context.setFillColor(terminal.caretColor.usingColorSpace(.deviceRGB)?.cgColor ?? CGColor(gray: 1, alpha: 1))
+        context.fill(rect)
+        context.restoreGState()
+    }
+
     private func captureTerminal(into renderer: CRTRenderer) {
         let size = terminal.bounds.size
         guard size.width >= 1, size.height >= 1 else { return }
@@ -781,11 +819,7 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
 
         // Leave SwiftTerm's scroll bar out of the CRT image; it's still
         // there for the mouse, just not drawn on the "glass".
-        var hidden = terminal.subviews.filter { $0 is NSScroller && !$0.isHidden }
-        // In the "off" half of a cursor blink, leave the caret out too.
-        if !cursorBlinkVisible {
-            hidden += terminal.subviews.filter { String(describing: type(of: $0)) == "CaretView" && !$0.isHidden }
-        }
+        let hidden = terminal.subviews.filter { $0 is NSScroller && !$0.isHidden }
 
         // Apple silicon: draw straight into memory the GPU reads (no copy).
         if let context = renderer.beginContentCapture(width: width, height: height) {
@@ -796,6 +830,7 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
             capturing = true
             hidden.forEach { $0.isHidden = true }
             terminal.displayIgnoringOpacity(terminal.bounds, in: NSGraphicsContext(cgContext: context, flipped: false))
+            drawCursor(in: context)
             hidden.forEach { $0.isHidden = false }
             capturing = false
             renderer.endContentCapture()
@@ -815,6 +850,12 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         capturing = true
         hidden.forEach { $0.isHidden = true }
         terminal.cacheDisplay(in: terminal.bounds, to: snapshot)
+        if let context = NSGraphicsContext(bitmapImageRep: snapshot)?.cgContext {
+            context.saveGState()
+            context.scaleBy(x: scale, y: scale)
+            drawCursor(in: context)
+            context.restoreGState()
+        }
         hidden.forEach { $0.isHidden = false }
         capturing = false
 

@@ -125,7 +125,7 @@ jobs:
         # without downloading the artifact.
         if: always()
         run: |
-          for png in screenshots/*.png; do
+          for png in screenshots/*.png screenshots/blink/blink-display-*.png; do
             [ -f "$png" ] || continue
             sips -Z 720 -s format jpeg -s formatOptions 60 "$png" --out "$RUNNER_TEMP/preview.jpg" > /dev/null
             echo "PREVIEW-BEGIN $(basename "$png" .png)"
