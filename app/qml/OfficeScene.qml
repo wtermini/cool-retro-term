@@ -44,7 +44,8 @@ View3D {
     // False if the room has a smooth mesh (the 70s terminal) and this Qt
     // can't draw one (ProceduralMesh needs Qt 6.6); the picture is shown instead.
     property bool meshFailed: false
-    readonly property bool meshesSupported: !meshFailed || !(room.objects || []).some(o => o.shape === "mesh")
+    // The screen glass is skipped without meshes; anything else needs them.
+    readonly property bool meshesSupported: !meshFailed || !(room.objects || []).some(o => o.shape === "mesh" && !o.glass)
     /// The item shown on the monitor's screen (the terminal).
     property Item screenItem
     /// Seconds, for the gentle camera drift.
@@ -202,6 +203,13 @@ View3D {
         }
         mesh.positions = positions
         mesh.normals = normals
+        if (data.uvs && data.uvs.length === count * 2) {
+            // The scene files have v = 0 at the image's top; here it's the bottom.
+            let uvs = []
+            for (let i = 0; i < count; ++i)
+                uvs.push(Qt.vector2d(data.uvs[2 * i], 1 - data.uvs[2 * i + 1]))
+            mesh.uv0s = uvs
+        }
         mesh.indexes = data.indices.filter(i => Number.isInteger(i) && i >= 0 && i < count)
         return mesh
     }
@@ -326,6 +334,10 @@ View3D {
                 baseColor: object.modelData.color
                 // See-through objects (glass, water, bubbles).
                 opacity: object.modelData.opacity !== undefined ? object.modelData.opacity : 1
+                // The screen glass: black, so only its reflections (the sheen
+                // texture, as emission) and highlights brighten the terminal.
+                blendMode: object.modelData.glass ? PrincipledMaterial.Screen : PrincipledMaterial.SourceOver
+                specularAmount: object.modelData.glass ? 1 : 0.5
                 roughness: object.modelData.roughness
                 metalness: object.modelData.metalness
                 baseColorMap: object.liveFace ? liveTexture : object.modelData.texture ? texture : null

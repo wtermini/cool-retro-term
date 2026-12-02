@@ -47,9 +47,14 @@ looking down -Z. Shapes are unit sized and scaled by "size": a box is
 [x, y, z, w]. A "mesh" is a smooth triangle mesh carried in the object's
 "mesh": {"positions": [x, y, z, ...], "normals": [...], "indices": [...]},
 triangles counter-clockwise seen from outside, in centimetres, scaled by
-"size" (normally [1, 1, 1]); it's used for the 70s terminal, which has curves
+"size" (normally [1, 1, 1]), with optional "uvs": [u, v, ...] for a texture
+(v = 0 at the top of the image); it's used for the 70s terminal, which has curves
 the simple shapes can't make. The Qt app draws it with ProceduralMesh (Qt
 6.6 or later). "opacity" (0 to 1, when present) makes an object see-through.
+An object with "glass": true is the glass over the screen: drawn adding
+only its reflections and highlights to what's behind it (the terminal), so
+the screen looks like it's under a sheet of glass; apps that can't draw a
+mesh skip it rather than giving up on 3D.
 The object with "live": "calendar" is the wall calendar, which the apps
 draw from the desk data (office-desk.json) instead of its texture, which is
 kept for the 2D pictures. "noteSpots" are the places for sticky notes, in
@@ -112,6 +117,7 @@ class Scene:
         self.objects = []
         self.lights = []
         self.spots = {}   # where sticky notes can go, by name
+        self.glass_sheen = GLASS_SHEEN
 
     def spot(self, name, position, size, rotation=(0, 0, 0), texture=None):
         """A place for a sticky note. `texture` is the scribbled note drawn
@@ -174,6 +180,25 @@ def tile_noise(size, cells, rng, amount):
 
 def from_array(a):
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+
+GLASS_SHEEN = "glass-sheen.png"
+
+
+def glass_sheen():
+    """What the screen glass reflects, added over the terminal: a soft glow
+    from the room's lights towards the top and a faint broad streak, like
+    a window, across the upper left. Mostly black (no reflection)."""
+    w, h = 256, 192
+    y, x = np.mgrid[0:h, 0:w].astype(float)
+    u, v = x / (w - 1), y / (h - 1)
+    glow = 26 * np.clip(1 - v / 0.55, 0, 1) ** 2
+    d = (u * 0.8 + v) - 0.42          # distance across the streak
+    streak = 22 * np.exp(-(d / 0.09) ** 2) * np.clip(1 - v / 0.8, 0, 1) * np.clip(1.15 - u, 0, 1)
+    edge = 18 * np.clip(1 - np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v)) / 0.035, 0, 1) ** 2
+    value = np.clip(glow + streak + edge, 0, 255)
+    rgb = np.stack([value * 0.96, value, value * 1.04], axis=-1)
+    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
 
 
 def save(img, out_dir, name):
@@ -576,10 +601,13 @@ class Mesh:
         self.positions = []
         self.normals = []
         self.indices = []
+        self.uvs = []   # optional, one per vertex when a texture is used
 
-    def vertex(self, position, normal):
+    def vertex(self, position, normal, uv=None):
         n = np.array(normal, dtype=float)
         length = np.linalg.norm(n)
+        if uv is not None:
+            self.uvs.append(tuple(float(v) for v in uv))
         self.positions.append(tuple(float(v) for v in position))
         self.normals.append(tuple(float(v) for v in (n / length if length > 0 else n)))
         return len(self.positions) - 1
@@ -612,9 +640,13 @@ class Mesh:
         self.normals = [tuple(v) for v in acc / lengths[:, None]]
 
     def to_json(self):
-        return {"positions": [round(v, 3) for p in self.positions for v in p],
+        data = {"positions": [round(v, 3) for p in self.positions for v in p],
                 "normals": [round(v, 4) for n in self.normals for v in n],
                 "indices": list(self.indices)}
+        if self.uvs:
+            assert len(self.uvs) == len(self.positions)
+            data["uvs"] = [round(v, 4) for uv in self.uvs for v in uv]
+        return data
 
 
 def triangulate(polygon):
@@ -695,6 +727,33 @@ def rounded_outline(corners):
             a = a1 + sweep * s / steps
             points.append((centre[0] + radius * math.cos(a), centre[1] + radius * math.sin(a)))
     return points
+
+
+def add_screen_glass(sc, mon, margin, bulge):
+    """The glass over the screen: a sheet `margin` cm larger than the
+    screen all round, just in front of it, bulging out by `bulge` cm in the
+    middle (a picture tube's face; 0 for a flat panel). See "glass" above."""
+    hw, hh = mon.w / 2 + margin, mon.h / 2 + margin
+    cols, rows = 24, 18
+    mesh = Mesh()
+    grid = []
+    for j in range(rows + 1):
+        v = j / rows * 2 - 1
+        row = []
+        for i in range(cols + 1):
+            u = i / cols * 2 - 1
+            z = 0.06 + bulge * (1 - u * u) * (1 - v * v)
+            dzdx = bulge * (-2 * u / hw) * (1 - v * v)
+            dzdy = bulge * (-2 * v / hh) * (1 - u * u)
+            row.append(mesh.vertex((u * hw, v * hh, z), (-dzdx, -dzdy, 1), ((u + 1) / 2, (1 - v) / 2)))
+        grid.append(row)
+    for j in range(rows):
+        for i in range(cols):
+            mesh.quad(grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i])
+    obj = sc.add("mesh", (0, mon.y, mon.z), (1, 1, 1), "#000000", rotation=quat(-mon.tilt),
+                 roughness=0.06, shadows=False, mesh=mesh, texture=sc.glass_sheen, emissive="#ffffff")
+    obj["glass"] = True
+    return obj
 
 
 def add_terminal(sc, mon, shell, recess, sticky_notes=()):
@@ -886,6 +945,7 @@ def add_terminal(sc, mon, shell, recess, sticky_notes=()):
     sc.box(at(0, v_badge, D + 0.1), (7, 1.8, 0.2), "#3a3e5a", rotation=lean)
     sc.sphere(at(W / 2 - 4, v_badge, D + 0.1), (0.9, 0.9, 0.5), "#40ff60", emissive="#40ff60", shadows=False)
 
+    add_screen_glass(sc, mon, 0.3, 0.9)
     # Notes go on the face below the hood, either side of the badge, and on the sides.
     textures = list(sticky_notes) + [None, None]
     note_v = open_bottom - TERM_BELOW / 2
@@ -914,6 +974,8 @@ def add_lcd(sc, mon, bezel, back, stand, glossy=False, power="#40a0ff", sticky_n
     sc.box((0, centre_y, sz - 2.9), (width, height, 5), bezel, roughness=rough)
     sc.box((0, centre_y + 1, sz - 7.5), (width * 0.62, height * 0.62, 4.5), back, roughness=rough)
     sc.box((0, sy, sz - 0.5), (mon.w + 0.4, mon.h + 0.4, 0.3), "#0c0c0e", roughness=0.2)
+    if glossy:
+        add_screen_glass(sc, mon, 0.2, 0)
     # Power button with its light, and a few buttons along the bottom.
     by = sy - mon.h / 2 - bottom / 2
     sc.cylinder((width / 2 - 3, by, sz - 0.3), 1.2, 0.4, power, rotation=(90, 0, 0), emissive=power, shadows=False)
@@ -964,6 +1026,7 @@ def add_monitor(sc, mon, casing, casing_dark, sticky_notes=()):
         sc.box((-13, chin, sz - 0.4), (7, 1.2, 0.3), casing_dark)
         sc.box((14, chin, sz - 0.3), (3, 1.6, 0.8), casing_dark)
         sc.sphere((10, chin, sz - 0.3), (0.8, 0.8, 0.8), "#30ff60", emissive="#30ff60", shadows=False)
+    add_screen_glass(sc, mon, 0.8, 1.4 if mon is WIDE else 1.1)
     # Bezel notes go between the black surround and the top of the casing
     # (the surround stands proud of the bezel, so a note overlapping it
     # would have the surround poking through it), leaving room for the tilt.
@@ -1567,6 +1630,7 @@ def main():
     # The picture at the top of the live calendar, which the apps draw
     # under the month name.
     save(calendar_90s().crop((16, 16, 368, 200)), out, "calendar-picture.jpg")
+    save(glass_sheen(), out, GLASS_SHEEN)
     for room, builder, seed, monitors in (("70s", room_70s, 1975, (TERM_STANDARD, TERM_WIDE)),
                                           ("80s", room_80s, 1984, (STANDARD, WIDE)),
                                           ("90s", room_90s, 1995, (STANDARD, WIDE)),

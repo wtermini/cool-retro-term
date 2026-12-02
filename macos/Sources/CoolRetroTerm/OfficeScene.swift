@@ -157,6 +157,8 @@ struct OfficeRoom: Decodable {
         var positions: [Float]
         var normals: [Float]
         var indices: [UInt32]
+        /// Texture coordinates, two per vertex (v = 0 at the image's top).
+        var uvs: [Float]?
     }
     struct Object: Decodable {
         var shape: String
@@ -175,11 +177,14 @@ struct OfficeRoom: Decodable {
         var live: String?
         /// See-through (glass, water, bubbles), 0 to 1.
         var opacity: Float?
-        /// The triangles of a "mesh" object (the 70s terminal).
+        /// The triangles of a "mesh" object (the 70s terminal, screen glass).
         var mesh: Mesh?
+        /// The glass over the screen: adds only its reflections and
+        /// highlights to the terminal behind it.
+        var glass: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case shape, position, size, rotation, color, roughness, metalness, shadows, texture, emissive, group, live, opacity, mesh
+            case shape, position, size, rotation, color, roughness, metalness, shadows, texture, emissive, group, live, opacity, mesh, glass
             case repeats = "repeat"
         }
     }
@@ -496,7 +501,15 @@ final class OfficeSceneView: SCNView {
         let element = SCNGeometryElement(data: mesh.indices.withUnsafeBufferPointer { Data(buffer: $0) },
                                          primitiveType: .triangles, primitiveCount: mesh.indices.count / 3,
                                          bytesPerIndex: MemoryLayout<UInt32>.size)
-        return SCNGeometry(sources: [vertices, normals], elements: [element])
+        var sources = [vertices, normals]
+        if let uvs = mesh.uvs, uvs.count == count * 2 {
+            // SceneKit's texture coordinates start at the image's top left too.
+            sources.append(SCNGeometrySource(data: uvs.withUnsafeBufferPointer { Data(buffer: $0) },
+                                             semantic: .texcoord, vectorCount: count, usesFloatComponents: true,
+                                             componentsPerVector: 2, bytesPerComponent: MemoryLayout<Float>.size,
+                                             dataOffset: 0, dataStride: MemoryLayout<Float>.size * 2))
+        }
+        return SCNGeometry(sources: sources, elements: [element])
     }
 
     private func build(_ room: OfficeRoom) -> SCNScene {
@@ -555,6 +568,14 @@ final class OfficeSceneView: SCNView {
                 material.writesToDepthBuffer = false
             }
             material.metalness.contents = NSNumber(value: object.metalness)
+            if object.glass == true {
+                // Black, so only the reflections (the sheen texture, as
+                // emission) and the lights' highlights are added over the
+                // terminal; drawn after it, without hiding anything.
+                material.blendMode = .add
+                material.writesToDepthBuffer = false
+                material.isDoubleSided = false
+            }
             geometry.materials = [material]
 
             let node = SCNNode(geometry: geometry)
@@ -565,6 +586,9 @@ final class OfficeSceneView: SCNView {
             if let opacity = object.opacity, opacity < 1 {
                 node.opacity = CGFloat(opacity)
                 node.renderingOrder = 10   // after the solid objects
+            }
+            if object.glass == true {
+                node.renderingOrder = 20   // after the screen
             }
             if let live = object.live {
                 liveNodes[live] = node
