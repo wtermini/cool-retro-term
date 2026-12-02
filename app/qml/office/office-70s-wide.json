@@ -76,10 +76,10 @@
   "position": [
    0,
    103.13351476979403,
-   -25.43903862538464
+   -40.93903862538464
   ],
-  "intensity": 0.6,
-  "range": 120
+  "intensity": 0.7,
+  "range": 135
  },
  "lights": [
   {
@@ -41157,6 +41157,36 @@
     ]
    },
    "glass": true
+  },
+  {
+   "shape": "plane",
+   "position": [
+    0.0,
+    103.138,
+    -40.409
+   ],
+   "size": [
+    53.0,
+    35.4,
+    1.0
+   ],
+   "rotation": [
+    -0.069756,
+    0.0,
+    0.0,
+    0.997564
+   ],
+   "color": "#000000",
+   "roughness": 0.7,
+   "metalness": 0.0,
+   "shadows": false,
+   "texture": "screen-halo-470x294-30.png",
+   "repeat": [
+    1.0,
+    1.0
+   ],
+   "emissive": "#ffffff",
+   "halo": true
   },
   {
    "shape": "box",

@@ -336,13 +336,17 @@ View3D {
                 opacity: object.modelData.opacity !== undefined ? object.modelData.opacity : 1
                 // The screen glass: black, so only its reflections (the sheen
                 // texture, as emission) and highlights brighten the terminal.
-                blendMode: object.modelData.glass ? PrincipledMaterial.Screen : PrincipledMaterial.SourceOver
-                specularAmount: object.modelData.glass ? 1 : 0.5
+                blendMode: object.modelData.glass || object.modelData.halo ? PrincipledMaterial.Screen
+                                                                            : PrincipledMaterial.SourceOver
+                specularAmount: object.modelData.glass ? 1 : object.modelData.halo ? 0 : 0.5
                 roughness: object.modelData.roughness
                 metalness: object.modelData.metalness
                 baseColorMap: object.liveFace ? liveTexture : object.modelData.texture ? texture : null
                 emissiveMap: object.modelData.emissive && object.modelData.texture ? texture : null
-                emissiveFactor: object.modelData.emissive
+                // The screen's halo glows in the glow colour (the profile's text colour).
+                emissiveFactor: object.modelData.halo
+                                ? Qt.vector3d(view.glowColor.r, view.glowColor.g, view.glowColor.b)
+                                : object.modelData.emissive
                                 ? Qt.vector3d(Qt.color(object.modelData.emissive).r, Qt.color(object.modelData.emissive).g,
                                               Qt.color(object.modelData.emissive).b)
                                 : Qt.vector3d(0, 0, 0)
