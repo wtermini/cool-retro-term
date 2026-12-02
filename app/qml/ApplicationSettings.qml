@@ -42,6 +42,22 @@ QtObject {
     // GENERAL SETTINGS ///////////////////////////////////////////////////////
     property bool showMenubar: false
 
+    // Shared with Cool Retro Term SE (the native macOS app).
+    property bool newLineKeys: true          // Shift/Control-Return insert a new line
+    property bool alwaysShowTabBar: false
+    property bool secureKeyboardEntry: false // macOS only
+    property bool pauseEffectsWhenIdle: false  // optional: stop animating effects when nothing happens
+    property int cursorShape: 0                // 0 solid block, 1 underline, 2 bar
+    property string officeScene: ""           // office mode: "" off, "80s" or "90s"
+    property bool office3D: true               // office mode in 3D (a picture when off)
+    property string officeMonitor: "wide"      // office mode monitor: "standard" (4:3) or "wide" (16:10)
+    property bool officeLookAround: true       // move the camera in the 3D room
+    property string officeZoom: "desk"         // office mode view: "close", "desk" or "room"
+    property bool officeStickyNotes: true      // sticky notes on the monitor and walls
+    property int officeIdleOrbit: 5            // office mode: orbit after this many idle minutes, 0 = never
+    property string officeIdleOrbitSpeed: "normal"  // "slow", "normal" or "fast"
+    onSecureKeyboardEntryChanged: secureInput.enabled = secureKeyboardEntry
+
     property bool showTerminalSize: true
     property real windowScaling: 1.0
 
@@ -164,6 +180,19 @@ QtObject {
             "showTerminalSize": showTerminalSize,
             "fontScaling": fontScaling,
             "showMenubar": showMenubar,
+            "newLineKeys": newLineKeys,
+            "alwaysShowTabBar": alwaysShowTabBar,
+            "secureKeyboardEntry": secureKeyboardEntry,
+            "pauseEffectsWhenIdle": pauseEffectsWhenIdle,
+            "cursorShape": cursorShape,
+            "officeScene": officeScene,
+            "office3D": office3D,
+            "officeMonitor": officeMonitor,
+            "officeLookAround": officeLookAround,
+            "officeZoom": officeZoom,
+            "officeStickyNotes": officeStickyNotes,
+            "officeIdleOrbit": officeIdleOrbit,
+            "officeIdleOrbitSpeed": officeIdleOrbitSpeed,
             "bloomQuality": bloomQuality,
             "burnInQuality": burnInQuality,
             "useCustomCommand": useCustomCommand,
@@ -252,6 +281,19 @@ QtObject {
         fontScaling = settings.fontScaling !== undefined ? settings.fontScaling : fontScaling
 
         showMenubar = settings.showMenubar !== undefined ? settings.showMenubar : showMenubar
+        newLineKeys = settings.newLineKeys !== undefined ? settings.newLineKeys : newLineKeys
+        alwaysShowTabBar = settings.alwaysShowTabBar !== undefined ? settings.alwaysShowTabBar : alwaysShowTabBar
+        secureKeyboardEntry = settings.secureKeyboardEntry !== undefined ? settings.secureKeyboardEntry : secureKeyboardEntry
+        pauseEffectsWhenIdle = settings.pauseEffectsWhenIdle !== undefined ? settings.pauseEffectsWhenIdle : pauseEffectsWhenIdle
+        cursorShape = settings.cursorShape !== undefined ? settings.cursorShape : cursorShape
+        officeScene = settings.officeScene !== undefined ? settings.officeScene : officeScene
+        office3D = settings.office3D !== undefined ? settings.office3D : office3D
+        officeMonitor = settings.officeMonitor === "standard" ? "standard" : "wide"
+        officeLookAround = settings.officeLookAround !== undefined ? settings.officeLookAround : officeLookAround
+        officeZoom = ["close", "desk", "room"].indexOf(settings.officeZoom) >= 0 ? settings.officeZoom : "desk"
+        officeStickyNotes = settings.officeStickyNotes !== undefined ? settings.officeStickyNotes : officeStickyNotes
+        officeIdleOrbit = settings.officeIdleOrbit !== undefined ? Math.max(0, Math.min(60, Math.round(settings.officeIdleOrbit))) : officeIdleOrbit
+        officeIdleOrbitSpeed = ["slow", "normal", "fast"].indexOf(settings.officeIdleOrbitSpeed) >= 0 ? settings.officeIdleOrbitSpeed : "normal"
 
         bloomQuality = settings.bloomQuality !== undefined ? settings.bloomQuality : bloomQuality
         burnInQuality = settings.burnInQuality

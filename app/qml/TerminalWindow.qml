@@ -26,6 +26,9 @@ import "menus"
 ApplicationWindow {
     id: terminalWindow
 
+    // Coming back to a window resumes paused effects.
+    onActiveChanged: if (active) timeManager.noteActivity()
+
     width: 1024
     height: 768
 
@@ -116,6 +119,12 @@ ApplicationWindow {
         text: qsTr("New Tab")
         shortcut: appSettings.isMacOS ? "Meta+T" : "Ctrl+Shift+T"
         onTriggered: terminalTabs.addTab()
+    }
+    Action {
+        id: renameTabAction
+        text: qsTr("Rename Tab")
+        shortcut: appSettings.isMacOS ? "Meta+Shift+R" : "Ctrl+Shift+R"
+        onTriggered: terminalTabs.renameCurrentTab()
     }
     Action {
         id: closeTabAction

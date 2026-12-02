@@ -59,6 +59,92 @@ ColumnLayout {
                 checked: appSettings.blinkingCursor
                 onCheckedChanged: appSettings.blinkingCursor = checked
             }
+            RowLayout {
+                Label { text: qsTr("Cursor Shape") }
+                ComboBox {
+                    model: [qsTr("Solid block"), qsTr("Underline"), qsTr("Bar")]
+                    currentIndex: appSettings.cursorShape
+                    onActivated: (index) => appSettings.cursorShape = index
+                }
+            }
+            CheckBox {
+                text: qsTr("Shift-Return and Control-Return insert a new line")
+                checked: appSettings.newLineKeys
+                onCheckedChanged: appSettings.newLineKeys = checked
+            }
+            RowLayout {
+                Label { text: qsTr("Office Mode") }
+                ComboBox {
+                    readonly property var scenes: ["", "70s", "80s", "90s", "2000s", "gloss"]
+                    model: [qsTr("Off"), qsTr("70s Mainframe"), qsTr("80s Den"), qsTr("90s Cubicle"), qsTr("2000s Office"), qsTr("Glossy 2000s")]
+                    currentIndex: Math.max(scenes.indexOf(appSettings.officeScene), 0)
+                    onActivated: (index) => appSettings.officeScene = scenes[index]
+                }
+            }
+            RowLayout {
+                Label { text: qsTr("Office Monitor") }
+                ComboBox {
+                    readonly property var monitors: ["standard", "wide"]
+                    model: [qsTr("Standard (4:3)"), qsTr("Widescreen (16:10)")]
+                    currentIndex: Math.max(monitors.indexOf(appSettings.officeMonitor), 0)
+                    onActivated: (index) => appSettings.officeMonitor = monitors[index]
+                }
+            }
+            RowLayout {
+                Label { text: qsTr("Office View") }
+                ComboBox {
+                    readonly property var zooms: ["close", "desk", "room"]
+                    model: [qsTr("Close up"), qsTr("At the desk"), qsTr("Whole room")]
+                    currentIndex: Math.max(zooms.indexOf(appSettings.officeZoom), 0)
+                    onActivated: (index) => appSettings.officeZoom = zooms[index]
+                }
+            }
+            RowLayout {
+                Label { text: qsTr("Orbit When Idle") }
+                ComboBox {
+                    readonly property var minutes: [0, 1, 2, 5, 10, 15, 30]
+                    model: [qsTr("Never"), qsTr("After 1 minute"), qsTr("After 2 minutes"), qsTr("After 5 minutes"),
+                            qsTr("After 10 minutes"), qsTr("After 15 minutes"), qsTr("After 30 minutes")]
+                    currentIndex: Math.max(minutes.indexOf(appSettings.officeIdleOrbit), 0)
+                    onActivated: (index) => appSettings.officeIdleOrbit = minutes[index]
+                }
+                ComboBox {
+                    readonly property var speeds: ["slow", "normal", "fast"]
+                    enabled: appSettings.officeIdleOrbit > 0
+                    model: [qsTr("Slow"), qsTr("Normal"), qsTr("Fast")]
+                    currentIndex: Math.max(speeds.indexOf(appSettings.officeIdleOrbitSpeed), 0)
+                    onActivated: (index) => appSettings.officeIdleOrbitSpeed = speeds[index]
+                }
+            }
+            CheckBox {
+                text: qsTr("Sticky notes")
+                checked: appSettings.officeStickyNotes
+                onCheckedChanged: appSettings.officeStickyNotes = checked
+            }
+            CheckBox {
+                text: qsTr("Office Mode in 3D (a picture of the room when off)")
+                checked: appSettings.office3D
+                onCheckedChanged: appSettings.office3D = checked
+            }
+            CheckBox {
+                text: qsTr("Look around the room (Option/Alt-drag, Option/Alt-scroll)")
+                enabled: appSettings.office3D
+                checked: appSettings.officeLookAround
+                onCheckedChanged: appSettings.officeLookAround = checked
+            }
+            CheckBox {
+                text: qsTr("Always show the tab bar")
+                checked: appSettings.alwaysShowTabBar
+                onCheckedChanged: appSettings.alwaysShowTabBar = checked
+            }
+            CheckBox {
+                text: qsTr("Secure Keyboard Entry")
+                visible: appSettings.isMacOS
+                checked: appSettings.secureKeyboardEntry
+                onCheckedChanged: appSettings.secureKeyboardEntry = checked
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Stops other apps from reading what you type while this app is in front.")
+            }
             CheckBox {
                 id: showMenubar
                 text: qsTr("Show Menubar")
@@ -145,6 +231,14 @@ ColumnLayout {
             }
             SizedLabel {
                 text: Math.round(burnInSlider.value * 100) + "%"
+            }
+            CheckBox {
+                Layout.columnSpan: 4
+                text: qsTr("Pause effects when idle")
+                checked: appSettings.pauseEffectsWhenIdle
+                onCheckedChanged: appSettings.pauseEffectsWhenIdle = checked
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Off by default. Stops animating the effects a few seconds after the last output or key press, to save CPU, GPU and battery. Effects always pause while every window is minimised or hidden.")
             }
         }
     }
