@@ -57,6 +57,7 @@ QtObject {
     property bool officeStickyNotes: true      // sticky notes on the monitor and walls
     property int officeIdleOrbit: 5            // office mode: orbit after this many idle minutes, 0 = never
     property string officeIdleOrbitSpeed: "normal"  // "slow", "normal" or "fast"
+    property bool reopenTabsAtLaunch: false    // save the open tabs on quit, reopen them at launch
     onSecureKeyboardEntryChanged: secureInput.enabled = secureKeyboardEntry
 
     property bool showTerminalSize: true
@@ -195,6 +196,7 @@ QtObject {
             "officeStickyNotes": officeStickyNotes,
             "officeIdleOrbit": officeIdleOrbit,
             "officeIdleOrbitSpeed": officeIdleOrbitSpeed,
+            "reopenTabsAtLaunch": reopenTabsAtLaunch,
             "bloomQuality": bloomQuality,
             "burnInQuality": burnInQuality,
             "useCustomCommand": useCustomCommand,
@@ -298,6 +300,7 @@ QtObject {
         officeStickyNotes = settings.officeStickyNotes !== undefined ? settings.officeStickyNotes : officeStickyNotes
         officeIdleOrbit = settings.officeIdleOrbit !== undefined ? Math.max(0, Math.min(60, Math.round(settings.officeIdleOrbit))) : officeIdleOrbit
         officeIdleOrbitSpeed = ["slow", "normal", "fast"].indexOf(settings.officeIdleOrbitSpeed) >= 0 ? settings.officeIdleOrbitSpeed : "normal"
+        reopenTabsAtLaunch = settings.reopenTabsAtLaunch !== undefined ? settings.reopenTabsAtLaunch : reopenTabsAtLaunch
 
         bloomQuality = settings.bloomQuality !== undefined ? settings.bloomQuality : bloomQuality
         burnInQuality = settings.burnInQuality

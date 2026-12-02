@@ -61,6 +61,7 @@ Item {
     Component.onCompleted: load()
 
     readonly property size imageSize: info ? Qt.size(info.size[0], info.size[1]) : Qt.size(1, 1)
+    // The monitor's place in the picture (`monitor` is its kind).
     readonly property rect monitorRect: info ? Qt.rect(info.monitor[0], info.monitor[1], info.monitor[2], info.monitor[3])
                                          : Qt.rect(0, 0, 1, 1)
 

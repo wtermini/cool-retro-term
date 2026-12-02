@@ -1,5 +1,7 @@
 #include "fileio.h"
 
+#include <QFileInfo>
+
 FileIO::FileIO()
 {
 }
@@ -49,4 +51,8 @@ QString FileIO::readResource(const QString& resourceUrl) {
     if (!file.open(QFile::ReadOnly))
         return "";
     return QString::fromUtf8(file.readAll());
+}
+
+bool FileIO::isDirectory(const QString& path) {
+    return !path.isEmpty() && QFileInfo(path).isDir();
 }

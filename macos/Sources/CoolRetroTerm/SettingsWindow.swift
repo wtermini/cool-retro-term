@@ -302,6 +302,9 @@ final class SettingsModel: ObservableObject {
     var alwaysShowTabBar: Binding<Bool> {
         Binding(get: { ProfileStore.shared.alwaysShowTabBar }, set: { ProfileStore.shared.alwaysShowTabBar = $0 })
     }
+    var reopenTabsAtLaunch: Binding<Bool> {
+        Binding(get: { ProfileStore.shared.reopenTabsAtLaunch }, set: { ProfileStore.shared.reopenTabsAtLaunch = $0 })
+    }
     var tabBarInFullScreen: Binding<Bool> {
         Binding(get: { ProfileStore.shared.tabBarInFullScreen }, set: { ProfileStore.shared.tabBarInFullScreen = $0 })
     }
@@ -389,6 +392,7 @@ private struct GeneralSettings: View {
                     .disabled(!ProfileStore.shared.office3D)
                 Toggle("Always show the tab bar", isOn: model.alwaysShowTabBar)
                 Toggle("Show the tab bar in full screen", isOn: model.tabBarInFullScreen)
+                Toggle("Reopen tabs at launch", isOn: model.reopenTabsAtLaunch)
                 Toggle("Show the terminal size when resizing", isOn: model.showTerminalSize)
             }
             Section {

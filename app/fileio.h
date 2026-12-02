@@ -20,6 +20,9 @@ public slots:
     /// office mode's rooms. QML can't read them itself without being allowed
     /// to read any local file. Returns "" for anything else.
     QString readResource(const QString& resourceUrl);
+    // Whether a path (not a URL) is an existing directory, e.g. a saved
+    // tab's directory before a shell is started in it.
+    bool isDirectory(const QString& path);
 };
 
 #endif // FILEIO_H

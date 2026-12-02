@@ -145,6 +145,32 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
         }
     }
 
+    // MARK: Saved tabs
+
+    /// The window's tabs, for Save Tabs… and "Reopen tabs at launch".
+    func savedTabSet(named name: String) -> SavedTabSet {
+        SavedTabSet(name: name, tabs: sessions.map { $0.savedTab }, selected: selectedIndex)
+    }
+
+    /// Opens a saved set's tabs, each in its saved directory (if it's still
+    /// there), with its name, colour and profile.
+    func restore(_ set: SavedTabSet) {
+        for tab in set.tabs {
+            var directory: String?
+            var isDirectory: ObjCBool = false
+            if let path = tab.directory, FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+               isDirectory.boolValue {
+                directory = path
+            }
+            addSession(directory: directory).apply(tab)
+        }
+        if sessions.isEmpty {
+            addSession()
+        } else {
+            select(min(max(set.selected, 0), sessions.count - 1))
+        }
+    }
+
     func closeCurrentTab() {
         if let session = currentSession { close(session) }
     }
@@ -188,15 +214,18 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
     /// Brings the tab bar, window title and proxy icon up to date.
     private func refresh() {
         tabBar.items = sessions.map {
-            TabBarView.Item(title: $0.title, color: $0.tabColor, editableTitle: $0.customTitle ?? "")
+            TabBarView.Item(title: $0.title, color: $0.tabColor, editableTitle: $0.customTitle ?? "",
+                            toolTip: Self.toolTip(for: $0))
         }
         tabBar.selectedIndex = selectedIndex
-        tabBar.accentColor = NSColor(rgb: ProfileStore.shared.current.effectiveFontColor)
+        // The front tab's look, which may be its own profile.
+        let profile = currentSession?.profile ?? ProfileStore.shared.current
+        tabBar.accentColor = NSColor(rgb: profile.effectiveFontColor)
         tabBarAccessory.isHidden = sessions.count < 2 && !ProfileStore.shared.alwaysShowTabBar
         // In full screen the title bar hides; this keeps the tabs visible.
         tabBarAccessory.fullScreenMinHeight = ProfileStore.shared.tabBarInFullScreen ? TabBarView.height : 0
         // Window opacity, as in the Qt app: 70% to 100%.
-        let opacity = 0.7 + 0.3 * CGFloat(min(max(ProfileStore.shared.current.windowOpacity, 0), 1))
+        let opacity = 0.7 + 0.3 * CGFloat(min(max(profile.windowOpacity, 0), 1))
         container.alphaValue = opacity
         window?.isOpaque = opacity >= 0.999
         window?.backgroundColor = opacity >= 0.999 ? .black : NSColor.black.withAlphaComponent(opacity)
@@ -205,6 +234,12 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
             window?.title = session.title
             window?.representedURL = session.directory
         }
+    }
+
+    /// The tab's full title, and its profile if it has its own.
+    private static func toolTip(for session: TerminalSession) -> String {
+        guard let name = session.profileName else { return session.title }
+        return session.title + "\nProfile: " + name
     }
 
     // MARK: TabBarViewDelegate
@@ -268,6 +303,8 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
         colorItem.submenu = colors
         menu.addItem(colorItem)
 
+        menu.addItem(profileMenuItem(for: session))
+
         menu.addItem(.separator())
         let close = NSMenuItem(title: "Close Tab", action: #selector(menuClose(_:)), keyEquivalent: "")
         close.representedObject = session
@@ -280,6 +317,36 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
             menu.addItem(others)
         }
         return menu
+    }
+
+    /// Profile ▸: the tab's own look, or the app's settings (the default).
+    private func profileMenuItem(for session: TerminalSession) -> NSMenuItem {
+        let profiles = NSMenu()
+        let current = session.profileName.flatMap { ProfileStore.shared.profile(named: $0)?.name }
+        let follow = NSMenuItem(title: "Default (follows Settings)", action: #selector(menuProfile(_:)), keyEquivalent: "")
+        follow.representedObject = TabProfileChoice(session: session, name: nil)
+        follow.target = self
+        follow.state = current == nil ? .on : .off
+        profiles.addItem(follow)
+        let store = ProfileStore.shared
+        for group in [store.builtinProfiles, store.customProfiles] where !group.isEmpty {
+            profiles.addItem(.separator())
+            for profile in group {
+                let item = NSMenuItem(title: profile.name, action: #selector(menuProfile(_:)), keyEquivalent: "")
+                item.representedObject = TabProfileChoice(session: session, name: profile.name)
+                item.target = self
+                item.state = current == profile.name ? .on : .off
+                profiles.addItem(item)
+            }
+        }
+        let item = NSMenuItem(title: "Profile", action: nil, keyEquivalent: "")
+        item.submenu = profiles
+        return item
+    }
+
+    @objc private func menuProfile(_ sender: NSMenuItem) {
+        guard let choice = sender.representedObject as? TabProfileChoice else { return }
+        choice.session?.setProfile(choice.name)
     }
 
     @objc private func menuRename(_ sender: NSMenuItem) {
@@ -322,6 +389,17 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
 
 /// A colour choice from a tab's right-click menu.
 private final class TabColorChoice: NSObject {
+    weak var session: TerminalSession?
+    let name: String?
+
+    init(session: TerminalSession, name: String?) {
+        self.session = session
+        self.name = name
+    }
+}
+
+/// A profile choice from a tab's right-click menu; nil follows the settings.
+private final class TabProfileChoice: NSObject {
     weak var session: TerminalSession?
     let name: String?
 

@@ -151,6 +151,13 @@ ColumnLayout {
                 onCheckedChanged: appSettings.alwaysShowTabBar = checked
             }
             CheckBox {
+                text: qsTr("Reopen tabs at launch")
+                checked: appSettings.reopenTabsAtLaunch
+                onCheckedChanged: appSettings.reopenTabsAtLaunch = checked
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Saves the open tabs when the app quits and opens them again next time.")
+            }
+            CheckBox {
                 text: qsTr("Secure Keyboard Entry")
                 visible: appSettings.isMacOS
                 checked: appSettings.secureKeyboardEntry
