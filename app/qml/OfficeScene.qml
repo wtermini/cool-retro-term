@@ -119,7 +119,14 @@ View3D {
     property string zoom: "desk"
     // Computed here rather than in bindings, so a change of zoom always
     // uses the new value.
-    function zoomFactor() { return pictureView ? 1 : zoom === "close" ? 0.55 : zoom === "room" ? 1.9 : 1 }
+    /// The 3D zoom setting: 1 = the view's distance, 2 = twice as close.
+    property real zoomLevel: 1
+    function zoomFactor() {
+        return pictureView ? 1 : (zoom === "close" ? 0.55 : zoom === "room" ? 1.9 : 1) / Math.max(zoomLevel, 0.1)
+    }
+    // Glide to the new distance, keeping where the camera's looking.
+    onZoomLevelChanged: if (viewInfo && !pictureView)
+        distance = clamp(viewInfo.distance * zoomFactor(), viewInfo.minDistance, viewInfo.maxDistance)
     function zoomPitch() { return !pictureView && zoom === "room" ? -8 : 0 }
     onZoomChanged: resetView()
     /// Show the room straight on, as in the 2D picture (used to render it).
@@ -143,7 +150,8 @@ View3D {
             return
         yaw = viewInfo.yaw
         pitch = viewInfo.pitch + zoomPitch()
-        distance = viewInfo.distance * zoomFactor()
+        distance = pictureView ? viewInfo.distance * zoomFactor()
+                               : clamp(viewInfo.distance * zoomFactor(), viewInfo.minDistance, viewInfo.maxDistance)
     }
     Behavior on distance { NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
     Behavior on pitch { enabled: !orbit.active; NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }

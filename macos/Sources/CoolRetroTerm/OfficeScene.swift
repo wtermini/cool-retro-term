@@ -315,6 +315,14 @@ final class OfficeSceneView: SCNView {
     var zoom: OfficeZoom = .desk {
         didSet { if zoom != oldValue { resetView() } }
     }
+    /// The 3D zoom setting: 1 = the view's distance, 2 = twice as close.
+    /// Changing it glides the camera there, keeping where it's looking.
+    var zoomLevel: Float = 1 {
+        didSet {
+            guard zoomLevel != oldValue, let camera = room?.camera else { return }
+            targetDistance = startDistance(camera)
+        }
+    }
 
     var stickyNotes = true {
         didSet { noteNodes.forEach { $0.isHidden = !stickyNotes } }
@@ -449,8 +457,12 @@ final class OfficeSceneView: SCNView {
         guard let camera = room?.camera else { return }
         yaw = camera.yaw
         pitch = camera.pitch + zoom.pitchOffset
-        targetDistance = camera.distance * zoom.distanceFactor
+        targetDistance = startDistance(camera)
         updateCamera()
+    }
+
+    private func startDistance(_ camera: OfficeRoom.Camera) -> Float {
+        clamp(camera.distance * zoom.distanceFactor / max(zoomLevel, 0.1), camera.minDistance, camera.maxDistance)
     }
 
     // Idle orbit: after idleOrbitMinutes with no typing or mouse use (0 =

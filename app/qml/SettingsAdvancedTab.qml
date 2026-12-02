@@ -100,6 +100,19 @@ ColumnLayout {
                 }
             }
             RowLayout {
+                enabled: ["70s", "80s", "90s", "2000s", "gloss"].indexOf(appSettings.officeScene) >= 0 && appSettings.office3D
+                Label { text: qsTr("3D Zoom") }
+                Slider {
+                    Layout.fillWidth: true
+                    from: 0.5
+                    to: 2.5
+                    stepSize: 0.05
+                    value: appSettings.office3DZoom
+                    onMoved: appSettings.office3DZoom = value
+                }
+                Label { text: Math.round(appSettings.office3DZoom * 100) + "%" }
+            }
+            RowLayout {
                 Label { text: qsTr("Orbit When Idle") }
                 ComboBox {
                     readonly property var minutes: [0, 1, 2, 5, 10, 15, 30]

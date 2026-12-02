@@ -392,6 +392,7 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         officeView.show(officeActive ? store.officeScene : .off, monitor: store.officeMonitor)
         officeView.lookAround = store.officeLookAround
         officeView.zoom = store.officeZoom
+        officeView.zoomLevel = Float(store.office3DZoom)
         officeView.idleOrbitMinutes = store.officeIdleOrbit
         officeView.idleOrbitSpeed = store.officeIdleOrbitSpeed
         officeView.stickyNotes = store.officeStickyNotes

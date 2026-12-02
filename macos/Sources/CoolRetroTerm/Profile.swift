@@ -258,6 +258,7 @@ final class ProfileStore {
     private(set) var sharedOffice3D = true
     private(set) var sharedOfficeMonitor = OfficeMonitor.wide
     private(set) var sharedOfficeZoom = OfficeZoom.desk
+    private(set) var sharedOffice3DZoom = 1.0
     private(set) var sharedOfficeStickyNotes = true
     private(set) var sharedOfficeIdleOrbit = 5
     private(set) var sharedOfficeIdleOrbitSpeed = OfficeOrbitSpeed.normal
@@ -327,6 +328,7 @@ final class ProfileStore {
         if let b = settings["office3D"] as? Bool { sharedOffice3D = b }
         sharedOfficeMonitor = settings["officeMonitor"] as? String == "standard" ? .standard : .wide
         sharedOfficeZoom = (settings["officeZoom"] as? String).flatMap(OfficeZoom.init(rawValue:)) ?? .desk
+        if let n = settings["office3DZoom"] as? NSNumber { sharedOffice3DZoom = Self.clampedOffice3DZoom(n.doubleValue) }
         if let b = settings["officeStickyNotes"] as? Bool { sharedOfficeStickyNotes = b }
         if let n = settings["officeIdleOrbit"] as? NSNumber { sharedOfficeIdleOrbit = min(max(n.intValue, 0), 60) }
         sharedOfficeIdleOrbitSpeed = (settings["officeIdleOrbitSpeed"] as? String).flatMap(OfficeOrbitSpeed.init(rawValue:)) ?? .normal
@@ -564,6 +566,18 @@ final class ProfileStore {
     var officeZoom: OfficeZoom {
         get { sharedOfficeZoom }
         set { sharedOfficeZoom = newValue; writeAppSetting("officeZoom", newValue.rawValue) }
+    }
+
+    /// Office mode in 3D: how far the camera is zoomed in, on top of the
+    /// view (1 = as the view sets it, 2 = twice as close). Shared with the Qt app.
+    var office3DZoom: Double {
+        get { sharedOffice3DZoom }
+        set { sharedOffice3DZoom = Self.clampedOffice3DZoom(newValue); writeAppSetting("office3DZoom", sharedOffice3DZoom) }
+    }
+
+    static let office3DZoomRange = 0.5...2.5
+    private static func clampedOffice3DZoom(_ value: Double) -> Double {
+        value.isFinite ? min(max(value, office3DZoomRange.lowerBound), office3DZoomRange.upperBound) : 1
     }
 
     /// Sticky notes on the monitor and walls in office mode. Shared with the Qt app.

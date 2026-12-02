@@ -396,6 +396,7 @@ Item {
                     item.scene = Qt.binding(() => appSettings.officeScene)
                     item.monitor = Qt.binding(() => appSettings.officeMonitor)
                     item.zoom = Qt.binding(() => appSettings.officeZoom)
+                    item.zoomLevel = Qt.binding(() => appSettings.office3DZoom)
                     item.stickyNotes = Qt.binding(() => appSettings.officeStickyNotes)
                     item.idleOrbitMinutes = Qt.binding(() => appSettings.officeIdleOrbit)
                     item.idleOrbitSpeed = Qt.binding(() => appSettings.officeIdleOrbitSpeed)
