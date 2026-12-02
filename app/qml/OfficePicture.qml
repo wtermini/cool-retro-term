@@ -51,17 +51,18 @@ Item {
     Component.onCompleted: load()
 
     readonly property size imageSize: info ? Qt.size(info.size[0], info.size[1]) : Qt.size(1, 1)
-    readonly property rect monitor: info ? Qt.rect(info.monitor[0], info.monitor[1], info.monitor[2], info.monitor[3])
+    // The monitor's place in the picture (`monitor` is its kind).
+    readonly property rect monitorRect: info ? Qt.rect(info.monitor[0], info.monitor[1], info.monitor[2], info.monitor[3])
                                          : Qt.rect(0, 0, 1, 1)
 
     // At "desk", fill the item with the picture, centred on the monitor,
     // zooming out further if needed so the whole monitor stays in view.
-    readonly property real fitMonitor: Math.min(width / monitor.width, height / monitor.height)
+    readonly property real fitMonitor: Math.min(width / monitorRect.width, height / monitorRect.height)
     readonly property real imageScale: zoom === "close" ? fitMonitor
         : zoom === "room" ? Math.min(width / imageSize.width, height / imageSize.height)
         : Math.min(Math.max(width / imageSize.width, height / imageSize.height), fitMonitor)
-    readonly property real imageX: placement(width, imageSize.width * imageScale, monitor.x + monitor.width / 2)
-    readonly property real imageY: placement(height, imageSize.height * imageScale, monitor.y + monitor.height / 2)
+    readonly property real imageX: placement(width, imageSize.width * imageScale, monitorRect.x + monitorRect.width / 2)
+    readonly property real imageY: placement(height, imageSize.height * imageScale, monitorRect.y + monitorRect.height / 2)
 
     /// Where the terminal goes.
     readonly property rect screenRect: info
