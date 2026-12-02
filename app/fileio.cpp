@@ -35,3 +35,18 @@ QString FileIO::read(const QString& sourceUrl) {
 
     return result;
 }
+
+QString FileIO::readResource(const QString& resourceUrl) {
+    QString path = resourceUrl;
+    if (path.startsWith(QLatin1String("qrc:")))
+        path = path.mid(4);
+    if (!path.startsWith(QLatin1Char('/')) && !path.startsWith(QLatin1String(":/")))
+        return "";
+    if (!path.startsWith(QLatin1Char(':')))
+        path.prepend(QLatin1Char(':'));
+
+    QFile file(path);
+    if (!file.open(QFile::ReadOnly))
+        return "";
+    return QString::fromUtf8(file.readAll());
+}

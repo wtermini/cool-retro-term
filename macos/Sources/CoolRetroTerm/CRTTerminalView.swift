@@ -691,6 +691,9 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
     /// with CRT_SNAPSHOT_PATH set, saves a PNG of the rendered screen a few
     /// seconds after launch, and quits afterwards if CRT_SNAPSHOT_QUIT=1.
     private func writeDebugSnapshot(renderer: CRTRenderer, uniforms: CRTUniforms, size: CGSize) {
+        if let directory = CIHooks.value("CRT_BLINK_CHECK_DIR") {
+            writeBlinkCheck(to: directory)
+        }
         guard let path = CIHooks.value("CRT_SNAPSHOT_PATH") else { return }
         let image = officeActive
             ? officeView.snapshot().cgImage(forProposedRect: nil, context: nil, hints: nil)
@@ -709,6 +712,42 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         }
         if CIHooks.value("CRT_SNAPSHOT_QUIT") == "1" {
             NSApp.terminate(nil)
+        }
+    }
+
+    /// For CI: captures the terminal (before the CRT effects) with the cursor
+    /// in each half of a blink, both ways captureTerminal can, and saves them
+    /// as blink-<way>-<on|off>.png. Matching "on" and "off" images mean the
+    /// cursor can't blink.
+    private func writeBlinkCheck(to directory: String) {
+        let size = terminal.bounds.size
+        let width = max(Int(size.width.rounded()), 1), height = max(Int(size.height.rounded()), 1)
+        let carets = terminal.subviews.filter { String(describing: type(of: $0)) == "CaretView" }
+        NSLog("cool-retro-term: blink check: %d caret view(s), hidden: %@", carets.count,
+              carets.map { $0.isHidden ? "yes" : "no" }.joined(separator: ","))
+        for visible in [true, false] {
+            let hidden = visible ? [] : carets.filter { !$0.isHidden }
+            hidden.forEach { $0.isHidden = true }
+            defer { hidden.forEach { $0.isHidden = false } }
+            let phase = visible ? "on" : "off"
+
+            if let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                       space: CGColorSpaceCreateDeviceRGB(),
+                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) {
+                context.setFillColor(CGColor(gray: 0, alpha: 1))
+                context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                terminal.displayIgnoringOpacity(terminal.bounds, in: NSGraphicsContext(cgContext: context, flipped: false))
+                if let image = context.makeImage(),
+                   let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("blink-display-\(phase).png"))
+                }
+            }
+            if let rep = terminal.bitmapImageRepForCachingDisplay(in: terminal.bounds) {
+                terminal.cacheDisplay(in: terminal.bounds, to: rep)
+                if let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("blink-cache-\(phase).png"))
+                }
+            }
         }
     }
 

@@ -53,20 +53,26 @@ QtObject {
     function noteActivity() {
         if (idle)
             idle = false
-        idleTimer.restart()
+        // restart() starts a timer whatever its `running` says, so only
+        // when pausing is on (otherwise effects froze 5 s after any output
+        // or key press, a blinking cursor stuck half lit in the burn-in).
+        if (idleTimer.running)
+            idleTimer.restart()
     }
 
+    // While idle, a blinking cursor still needs the clock (for its burn-in
+    // to fade), so it ticks 4 times a second, as Cool Retro Term SE does.
     property var frameTimer: Timer {
-        interval: Math.round(1000 * timeManager.framesPerUpdate / 60)
+        interval: timeManager.idle ? 250 : Math.round(1000 * timeManager.framesPerUpdate / 60)
         repeat: true
-        running: timeManager.enableTimer && !timeManager.idle
+        running: timeManager.enableTimer && (!timeManager.idle || appSettings.blinkingCursor)
         onTriggered: timeManager.time = (Date.now() - timeManager._start) / 1000
     }
 
     property var idleTimer: Timer {
         interval: timeManager.idleDelay
         running: timeManager.enableTimer && appSettings.pauseEffectsWhenIdle
-        onTriggered: timeManager.idle = true
+        onTriggered: if (appSettings.pauseEffectsWhenIdle) timeManager.idle = true
     }
 
     property var settingsWatcher: Connections {

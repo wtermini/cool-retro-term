@@ -151,15 +151,28 @@ View3D {
 
     function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), hi) }
 
+    function setRoom(text) {
+        view.room = JSON.parse(text)
+        view.resetView()
+    }
+
     function load() {
+        const url = Qt.resolvedUrl("office/office-" + scene + "-" + monitor + ".json")
+        // In the app, read the bundled file through C++ (QML may not read
+        // local files itself). The picture renderer runs without the app, so
+        // it falls back to XMLHttpRequest with QML_XHR_ALLOW_FILE_READ set.
+        if (typeof fileIO !== "undefined") {
+            const text = fileIO.readResource(url.toString())
+            if (text)
+                view.setRoom(text)
+            return
+        }
         const request = new XMLHttpRequest()
         request.onreadystatechange = function() {
-            if (request.readyState === XMLHttpRequest.DONE && request.responseText) {
-                view.room = JSON.parse(request.responseText)
-                view.resetView()
-            }
+            if (request.readyState === XMLHttpRequest.DONE && request.responseText)
+                view.setRoom(request.responseText)
         }
-        request.open("GET", Qt.resolvedUrl("office/office-" + scene + "-" + monitor + ".json"))
+        request.open("GET", url)
         request.send()
     }
     onSceneChanged: load()
