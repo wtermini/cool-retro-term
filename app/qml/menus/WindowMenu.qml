@@ -48,6 +48,10 @@ MenuBar {
         }
         MenuItem { action: closeTabAction }
         MenuSeparator { }
+        MenuItem { action: saveTabsAction }
+        SavedTabsMenu { }
+        MenuItem { action: reopenTabsAction }
+        MenuSeparator { }
         MenuItem { action: quitAction }
     }
     Menu {

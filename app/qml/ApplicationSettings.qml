@@ -53,9 +53,11 @@ QtObject {
     property string officeMonitor: "wide"      // office mode monitor: "standard" (4:3) or "wide" (16:10)
     property bool officeLookAround: true       // move the camera in the 3D room
     property string officeZoom: "desk"         // office mode view: "close", "desk" or "room"
+    property real office3DZoom: 1.0            // office mode in 3D: zoom on top of the view, 0.5 to 2.5 (2 = twice as close)
     property bool officeStickyNotes: true      // sticky notes on the monitor and walls
     property int officeIdleOrbit: 5            // office mode: orbit after this many idle minutes, 0 = never
     property string officeIdleOrbitSpeed: "normal"  // "slow", "normal" or "fast"
+    property bool reopenTabsAtLaunch: false    // save the open tabs on quit, reopen them at launch
     onSecureKeyboardEntryChanged: secureInput.enabled = secureKeyboardEntry
 
     property bool showTerminalSize: true
@@ -190,9 +192,11 @@ QtObject {
             "officeMonitor": officeMonitor,
             "officeLookAround": officeLookAround,
             "officeZoom": officeZoom,
+            "office3DZoom": office3DZoom,
             "officeStickyNotes": officeStickyNotes,
             "officeIdleOrbit": officeIdleOrbit,
             "officeIdleOrbitSpeed": officeIdleOrbitSpeed,
+            "reopenTabsAtLaunch": reopenTabsAtLaunch,
             "bloomQuality": bloomQuality,
             "burnInQuality": burnInQuality,
             "useCustomCommand": useCustomCommand,
@@ -291,9 +295,12 @@ QtObject {
         officeMonitor = settings.officeMonitor === "standard" ? "standard" : "wide"
         officeLookAround = settings.officeLookAround !== undefined ? settings.officeLookAround : officeLookAround
         officeZoom = ["close", "desk", "room"].indexOf(settings.officeZoom) >= 0 ? settings.officeZoom : "desk"
+        office3DZoom = typeof settings.office3DZoom === "number" && isFinite(settings.office3DZoom)
+                       ? Math.min(Math.max(settings.office3DZoom, 0.5), 2.5) : 1.0
         officeStickyNotes = settings.officeStickyNotes !== undefined ? settings.officeStickyNotes : officeStickyNotes
         officeIdleOrbit = settings.officeIdleOrbit !== undefined ? Math.max(0, Math.min(60, Math.round(settings.officeIdleOrbit))) : officeIdleOrbit
         officeIdleOrbitSpeed = ["slow", "normal", "fast"].indexOf(settings.officeIdleOrbitSpeed) >= 0 ? settings.officeIdleOrbitSpeed : "normal"
+        reopenTabsAtLaunch = settings.reopenTabsAtLaunch !== undefined ? settings.reopenTabsAtLaunch : reopenTabsAtLaunch
 
         bloomQuality = settings.bloomQuality !== undefined ? settings.bloomQuality : bloomQuality
         burnInQuality = settings.burnInQuality

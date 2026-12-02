@@ -195,6 +195,9 @@ final class SettingsModel: ObservableObject {
     var officeZoom: Binding<OfficeZoom> {
         Binding(get: { ProfileStore.shared.officeZoom }, set: { ProfileStore.shared.officeZoom = $0 })
     }
+    var office3DZoom: Binding<Double> {
+        Binding(get: { ProfileStore.shared.office3DZoom }, set: { ProfileStore.shared.office3DZoom = $0 })
+    }
     var officeIdleOrbit: Binding<Int> {
         Binding(get: { ProfileStore.shared.officeIdleOrbit }, set: { ProfileStore.shared.officeIdleOrbit = $0 })
     }
@@ -299,6 +302,9 @@ final class SettingsModel: ObservableObject {
     var alwaysShowTabBar: Binding<Bool> {
         Binding(get: { ProfileStore.shared.alwaysShowTabBar }, set: { ProfileStore.shared.alwaysShowTabBar = $0 })
     }
+    var reopenTabsAtLaunch: Binding<Bool> {
+        Binding(get: { ProfileStore.shared.reopenTabsAtLaunch }, set: { ProfileStore.shared.reopenTabsAtLaunch = $0 })
+    }
     var tabBarInFullScreen: Binding<Bool> {
         Binding(get: { ProfileStore.shared.tabBarInFullScreen }, set: { ProfileStore.shared.tabBarInFullScreen = $0 })
     }
@@ -370,6 +376,8 @@ private struct GeneralSettings: View {
                 Picker("View", selection: model.officeZoom) {
                     ForEach(OfficeZoom.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
+                LabeledSlider("3D zoom", value: model.office3DZoom, range: ProfileStore.office3DZoomRange, percent: true)
+                    .disabled(ProfileStore.shared.officeScene == .off || !ProfileStore.shared.office3D)
                 Picker("Orbit when idle", selection: model.officeIdleOrbit) {
                     Text("Never").tag(0)
                     ForEach([1, 2, 5, 10, 15, 30], id: \.self) { Text($0 == 1 ? "After 1 minute" : "After \($0) minutes").tag($0) }
@@ -384,6 +392,7 @@ private struct GeneralSettings: View {
                     .disabled(!ProfileStore.shared.office3D)
                 Toggle("Always show the tab bar", isOn: model.alwaysShowTabBar)
                 Toggle("Show the tab bar in full screen", isOn: model.tabBarInFullScreen)
+                Toggle("Reopen tabs at launch", isOn: model.reopenTabsAtLaunch)
                 Toggle("Show the terminal size when resizing", isOn: model.showTerminalSize)
             }
             Section {

@@ -38,12 +38,22 @@ Item {
     property string zoom: "desk"
 
     function load() {
+        const url = Qt.resolvedUrl("office/office-" + scene + "-" + monitor + ".json")
+        // In the app, read the bundled file through C++ (QML may not read
+        // local files itself). The picture renderer runs without the app, so
+        // it falls back to XMLHttpRequest with QML_XHR_ALLOW_FILE_READ set.
+        if (typeof fileIO !== "undefined") {
+            const text = fileIO.readResource(url.toString())
+            if (text)
+                picture.info = JSON.parse(text).picture
+            return
+        }
         const request = new XMLHttpRequest()
         request.onreadystatechange = function() {
             if (request.readyState === XMLHttpRequest.DONE && request.responseText)
                 picture.info = JSON.parse(request.responseText).picture
         }
-        request.open("GET", Qt.resolvedUrl("office/office-" + scene + "-" + monitor + ".json"))
+        request.open("GET", url)
         request.send()
     }
     onSceneChanged: load()
@@ -51,17 +61,18 @@ Item {
     Component.onCompleted: load()
 
     readonly property size imageSize: info ? Qt.size(info.size[0], info.size[1]) : Qt.size(1, 1)
-    readonly property rect monitor: info ? Qt.rect(info.monitor[0], info.monitor[1], info.monitor[2], info.monitor[3])
+    // The monitor's place in the picture (`monitor` is its kind).
+    readonly property rect monitorRect: info ? Qt.rect(info.monitor[0], info.monitor[1], info.monitor[2], info.monitor[3])
                                          : Qt.rect(0, 0, 1, 1)
 
     // At "desk", fill the item with the picture, centred on the monitor,
     // zooming out further if needed so the whole monitor stays in view.
-    readonly property real fitMonitor: Math.min(width / monitor.width, height / monitor.height)
+    readonly property real fitMonitor: Math.min(width / monitorRect.width, height / monitorRect.height)
     readonly property real imageScale: zoom === "close" ? fitMonitor
         : zoom === "room" ? Math.min(width / imageSize.width, height / imageSize.height)
         : Math.min(Math.max(width / imageSize.width, height / imageSize.height), fitMonitor)
-    readonly property real imageX: placement(width, imageSize.width * imageScale, monitor.x + monitor.width / 2)
-    readonly property real imageY: placement(height, imageSize.height * imageScale, monitor.y + monitor.height / 2)
+    readonly property real imageX: placement(width, imageSize.width * imageScale, monitorRect.x + monitorRect.width / 2)
+    readonly property real imageY: placement(height, imageSize.height * imageScale, monitorRect.y + monitorRect.height / 2)
 
     /// Where the terminal goes.
     readonly property rect screenRect: info

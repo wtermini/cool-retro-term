@@ -47,9 +47,17 @@ looking down -Z. Shapes are unit sized and scaled by "size": a box is
 [x, y, z, w]. A "mesh" is a smooth triangle mesh carried in the object's
 "mesh": {"positions": [x, y, z, ...], "normals": [...], "indices": [...]},
 triangles counter-clockwise seen from outside, in centimetres, scaled by
-"size" (normally [1, 1, 1]); it's used for the 70s terminal, which has curves
+"size" (normally [1, 1, 1]), with optional "uvs": [u, v, ...] for a texture
+(v = 0 at the top of the image); it's used for the 70s terminal, which has curves
 the simple shapes can't make. The Qt app draws it with ProceduralMesh (Qt
 6.6 or later). "opacity" (0 to 1, when present) makes an object see-through.
+An object with "halo": true is the screen's light spilling onto the bezel
+around it: a texture (white where it glows), added over what's behind it
+in the profile's text colour, as the screen glow light is.
+An object with "glass": true is the glass over the screen: drawn adding
+only its reflections and highlights to what's behind it (the terminal), so
+the screen looks like it's under a sheet of glass; apps that can't draw a
+mesh skip it rather than giving up on 3D.
 The object with "live": "calendar" is the wall calendar, which the apps
 draw from the desk data (office-desk.json) instead of its texture, which is
 kept for the 2D pictures. "noteSpots" are the places for sticky notes, in
@@ -112,6 +120,7 @@ class Scene:
         self.objects = []
         self.lights = []
         self.spots = {}   # where sticky notes can go, by name
+        self.glass_sheen = GLASS_SHEEN
 
     def spot(self, name, position, size, rotation=(0, 0, 0), texture=None):
         """A place for a sticky note. `texture` is the scribbled note drawn
@@ -174,6 +183,25 @@ def tile_noise(size, cells, rng, amount):
 
 def from_array(a):
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+
+GLASS_SHEEN = "glass-sheen.png"
+
+
+def glass_sheen():
+    """What the screen glass reflects, added over the terminal: a soft glow
+    from the room's lights towards the top and a faint broad streak, like
+    a window, across the upper left. Mostly black (no reflection)."""
+    w, h = 256, 192
+    y, x = np.mgrid[0:h, 0:w].astype(float)
+    u, v = x / (w - 1), y / (h - 1)
+    glow = 26 * np.clip(1 - v / 0.55, 0, 1) ** 2
+    d = (u * 0.8 + v) - 0.42          # distance across the streak
+    streak = 22 * np.exp(-(d / 0.09) ** 2) * np.clip(1 - v / 0.8, 0, 1) * np.clip(1.15 - u, 0, 1)
+    edge = 18 * np.clip(1 - np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v)) / 0.035, 0, 1) ** 2
+    value = np.clip(glow + streak + edge, 0, 255)
+    rgb = np.stack([value * 0.96, value, value * 1.04], axis=-1)
+    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
 
 
 def save(img, out_dir, name):
@@ -576,10 +604,13 @@ class Mesh:
         self.positions = []
         self.normals = []
         self.indices = []
+        self.uvs = []   # optional, one per vertex when a texture is used
 
-    def vertex(self, position, normal):
+    def vertex(self, position, normal, uv=None):
         n = np.array(normal, dtype=float)
         length = np.linalg.norm(n)
+        if uv is not None:
+            self.uvs.append(tuple(float(v) for v in uv))
         self.positions.append(tuple(float(v) for v in position))
         self.normals.append(tuple(float(v) for v in (n / length if length > 0 else n)))
         return len(self.positions) - 1
@@ -612,9 +643,13 @@ class Mesh:
         self.normals = [tuple(v) for v in acc / lengths[:, None]]
 
     def to_json(self):
-        return {"positions": [round(v, 3) for p in self.positions for v in p],
+        data = {"positions": [round(v, 3) for p in self.positions for v in p],
                 "normals": [round(v, 4) for n in self.normals for v in n],
                 "indices": list(self.indices)}
+        if self.uvs:
+            assert len(self.uvs) == len(self.positions)
+            data["uvs"] = [round(v, 4) for uv in self.uvs for v in uv]
+        return data
 
 
 def triangulate(polygon):
@@ -695,6 +730,66 @@ def rounded_outline(corners):
             a = a1 + sweep * s / steps
             points.append((centre[0] + radius * math.cos(a), centre[1] + radius * math.sin(a)))
     return points
+
+
+def add_screen_glass(sc, mon, margin, bulge):
+    """The glass over the screen: a sheet `margin` cm larger than the
+    screen all round, just in front of it, bulging out by `bulge` cm in the
+    middle (a picture tube's face; 0 for a flat panel). See "glass" above."""
+    hw, hh = mon.w / 2 + margin, mon.h / 2 + margin
+    cols, rows = 24, 18
+    mesh = Mesh()
+    grid = []
+    for j in range(rows + 1):
+        v = j / rows * 2 - 1
+        row = []
+        for i in range(cols + 1):
+            u = i / cols * 2 - 1
+            z = 0.06 + bulge * (1 - u * u) * (1 - v * v)
+            dzdx = bulge * (-2 * u / hw) * (1 - v * v)
+            dzdy = bulge * (-2 * v / hh) * (1 - u * u)
+            row.append(mesh.vertex((u * hw, v * hh, z), (-dzdx, -dzdy, 1), ((u + 1) / 2, (1 - v) / 2)))
+        grid.append(row)
+    for j in range(rows):
+        for i in range(cols):
+            mesh.quad(grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i])
+    obj = sc.add("mesh", (0, mon.y, mon.z), (1, 1, 1), "#000000", rotation=quat(-mon.tilt),
+                 roughness=0.06, shadows=False, mesh=mesh, texture=sc.glass_sheen, emissive="#ffffff")
+    obj["glass"] = True
+    return obj
+
+
+GENERATED = {}   # textures made while building the rooms: name -> image
+
+
+def screen_halo(w, h, reach, radius):
+    """White where the screen's light falls on the bezel: none on the
+    screen itself, fading out over `reach` cm from its edge."""
+    scale = 8   # pixels per cm
+    W, H = int(round((w + 2 * reach) * scale)), int(round((h + 2 * reach) * scale))
+    y, x = np.mgrid[0:H, 0:W].astype(float)
+    px = np.abs((x + 0.5) / scale - (w / 2 + reach))   # from the middle, in cm
+    py = np.abs((y + 0.5) / scale - (h / 2 + reach))
+    # Distance outside the screen's (rounded) rectangle.
+    qx, qy = np.maximum(px - (w / 2 - radius), 0), np.maximum(py - (h / 2 - radius), 0)
+    d = np.maximum(np.hypot(qx, qy) - radius, 0)
+    inside = (np.hypot(qx, qy) <= radius)
+    # Faint: most of it is the soft spread, with a little more at the edge.
+    glow = (0.16 * np.exp(-d / (reach * 0.45)) + 0.1 * np.exp(-d / (reach * 0.08))) * np.clip(1 - d / reach, 0, 1)
+    glow[inside] = 0
+    value = np.clip(glow * 255, 0, 255).astype(np.uint8)
+    return Image.fromarray(np.stack([value] * 3, axis=-1), "RGB")
+
+
+def add_screen_halo(sc, mon, reach, radius=1.0, lift=0.03):
+    """The screen's light on the bezel around it; see "halo" above."""
+    name = "screen-halo-%dx%d-%d.png" % (round(mon.w * 10), round(mon.h * 10), round(reach * 10))
+    GENERATED[name] = screen_halo(mon.w, mon.h, reach, radius)
+    c, s = math.cos(math.radians(mon.tilt)), math.sin(math.radians(mon.tilt))
+    obj = sc.add("plane", (0, mon.y + lift * s, mon.z + lift * c), (mon.w + 2 * reach, mon.h + 2 * reach, 1),
+                 "#000000", rotation=quat(-mon.tilt), texture=name, emissive="#ffffff", shadows=False)
+    obj["halo"] = True
+    return obj
 
 
 def add_terminal(sc, mon, shell, recess, sticky_notes=()):
@@ -886,6 +981,8 @@ def add_terminal(sc, mon, shell, recess, sticky_notes=()):
     sc.box(at(0, v_badge, D + 0.1), (7, 1.8, 0.2), "#3a3e5a", rotation=lean)
     sc.sphere(at(W / 2 - 4, v_badge, D + 0.1), (0.9, 0.9, 0.5), "#40ff60", emissive="#40ff60", shadows=False)
 
+    add_screen_glass(sc, mon, 0.3, 0.9)
+    add_screen_halo(sc, mon, 3.0)
     # Notes go on the face below the hood, either side of the badge, and on the sides.
     textures = list(sticky_notes) + [None, None]
     note_v = open_bottom - TERM_BELOW / 2
@@ -914,6 +1011,8 @@ def add_lcd(sc, mon, bezel, back, stand, glossy=False, power="#40a0ff", sticky_n
     sc.box((0, centre_y, sz - 2.9), (width, height, 5), bezel, roughness=rough)
     sc.box((0, centre_y + 1, sz - 7.5), (width * 0.62, height * 0.62, 4.5), back, roughness=rough)
     sc.box((0, sy, sz - 0.5), (mon.w + 0.4, mon.h + 0.4, 0.3), "#0c0c0e", roughness=0.2)
+    if glossy:
+        add_screen_glass(sc, mon, 0.2, 0)
     # Power button with its light, and a few buttons along the bottom.
     by = sy - mon.h / 2 - bottom / 2
     sc.cylinder((width / 2 - 3, by, sz - 0.3), 1.2, 0.4, power, rotation=(90, 0, 0), emissive=power, shadows=False)
@@ -964,14 +1063,30 @@ def add_monitor(sc, mon, casing, casing_dark, sticky_notes=()):
         sc.box((-13, chin, sz - 0.4), (7, 1.2, 0.3), casing_dark)
         sc.box((14, chin, sz - 0.3), (3, 1.6, 0.8), casing_dark)
         sc.sphere((10, chin, sz - 0.3), (0.8, 0.8, 0.8), "#30ff60", emissive="#30ff60", shadows=False)
-    top_border = mon.top - (sy + mon.h / 2)   # bezel above the screen
-    size = min(5.5, top_border - 0.8)
+    add_screen_glass(sc, mon, 0.8, 1.4 if mon is WIDE else 1.1)
+    add_screen_halo(sc, mon, 6.0 if mon is WIDE else 5.0)
+    # Bezel notes go between the black surround and the top of the casing
+    # (the surround stands proud of the bezel, so a note overlapping it
+    # would have the surround poking through it), leaving room for the tilt.
+    surround = 1.5 if mon is WIDE else 1.3
+    band_bottom = sy + mon.h / 2 + surround + 0.3
+    band_top = mon.top - 0.3
+    size = min(5.5, (band_top - band_bottom) / 1.08)
+    bezel_y = (band_bottom + band_top) / 2
+    bezel_z = sz - 0.45
+    if size < 4.5:
+        # Too narrow a band (the 4:3 monitor): a bigger note overlapping the
+        # surround, stuck on in front of it.
+        top_border = mon.top - (sy + mon.h / 2)
+        size = min(5.5, top_border - 0.8)
+        bezel_y = sy + mon.h / 2 + top_border / 2
+        bezel_z = sz - 0.22
     textures = list(sticky_notes) + [None, None]
-    bezel_y = sy + mon.h / 2 + top_border / 2
-    sc.spot("bezel-left", (-mon.w / 2 + size / 2 + 1, bezel_y, sz - 0.45), size, (0, 0, 4), textures[0])
-    sc.spot("right-side", (mon.half_width + 0.05, sy - 4, sz - 5), 6, (0, 90, -5), textures[1])
-    sc.spot("bezel-right", (mon.w / 2 - size / 2 - 1, bezel_y, sz - 0.45), size, (0, 0, -3))
-    sc.spot("left-side", (-mon.half_width - 0.05, sy - 2, sz - 8), 6, (0, -90, 4))
+    sc.spot("bezel-left", (-mon.w / 2 + size / 2 + 1, bezel_y, bezel_z), size, (0, 0, 4), textures[0])
+    # Side notes stay on the bezel's sides (the casing behind is narrower).
+    sc.spot("right-side", (mon.half_width + 0.05, sy - 4, sz - 4.3), 6, (0, 90, -5), textures[1])
+    sc.spot("bezel-right", (mon.w / 2 - size / 2 - 1, bezel_y, bezel_z), size, (0, 0, -3))
+    sc.spot("left-side", (-mon.half_width - 0.05, sy - 2, sz - 4.3), 6, (0, -90, 4))
 
 
 def add_keyboard(sc, base, tex):
@@ -1136,9 +1251,11 @@ def room_90s(out, rng, mon):
     sc.sphere((80, DESK_Y + 27.5, -61), (8, 1.5, 8), "#fff6e0", emissive="#fff0d0", shadows=False)
     sc.lights.append({"type": "point", "position": [80, DESK_Y + 24, -58], "color": "#fff0d8",
                       "intensity": 0.6, "range": 90})
-    for x in (-mon.half_width - 7, mon.half_width + 7):
-        sc.box((x, DESK_Y + 7, -40), (9, 14, 11), "#d2ccb8", roughness=0.5)
-        sc.cylinder((x, DESK_Y + 9, -34.4), 5, 0.4, "#8c8674", rotation=(90, 0, 0), roughness=0.8)
+    # The speakers stand back beside the monitor, clear of the mouse, its
+    # cable and the paper (which come forward of them).
+    for x in (-mon.half_width - 6, mon.half_width + 6):
+        sc.box((x, DESK_Y + 7, -63), (9, 14, 11), "#d2ccb8", roughness=0.5)
+        sc.cylinder((x, DESK_Y + 9, -57.4), 5, 0.4, "#8c8674", rotation=(90, 0, 0), roughness=0.8)
     add_keyboard(sc, "#bebcb4", t_keys)
 
     # Calendar, memos and a note pinned to the partitions.
@@ -1536,8 +1653,10 @@ def finish(sc, mon, background, ambient, fill):
                    "minYaw": -80, "maxYaw": 80, "minPitch": -55, "maxPitch": 30},
         "screen": {"position": [0, mon.y, mon.z], "size": [mon.w, mon.h], "rotation": quat(-mon.tilt)},
         "picture": picture(sc.name, mon, fill, any("texture" in s for s in sc.spots.values())),
-        # Light cast by the screen, in the profile's text colour.
-        "screenGlow": {"position": [0, mon.y, mon.z + 15], "intensity": 0.6, "range": 120},
+        # Light cast by the screen, in the profile's text colour. From just
+        # behind the screen (the tube's inside), so it lights the desk but
+        # doesn't reflect in the screen's glass as a spot.
+        "screenGlow": {"position": [0, mon.y, mon.z - 0.5], "intensity": 0.7, "range": 135},
         "lights": sc.lights,
         "objects": sc.objects,
         "noteSpots": [sc.spots[name] for name in NOTE_SPOT_ORDER],
@@ -1551,6 +1670,7 @@ def main():
     # The picture at the top of the live calendar, which the apps draw
     # under the month name.
     save(calendar_90s().crop((16, 16, 368, 200)), out, "calendar-picture.jpg")
+    save(glass_sheen(), out, GLASS_SHEEN)
     for room, builder, seed, monitors in (("70s", room_70s, 1975, (TERM_STANDARD, TERM_WIDE)),
                                           ("80s", room_80s, 1984, (STANDARD, WIDE)),
                                           ("90s", room_90s, 1995, (STANDARD, WIDE)),
@@ -1563,6 +1683,8 @@ def main():
                 json.dump(scene, f, indent=1)
                 f.write("\n")
             print("wrote %s: %d objects" % (name, len(scene["objects"])), file=sys.stderr)
+    for name, image in sorted(GENERATED.items()):
+        save(image, out, name)
 
 
 if __name__ == "__main__":

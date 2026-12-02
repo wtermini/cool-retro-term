@@ -100,6 +100,19 @@ ColumnLayout {
                 }
             }
             RowLayout {
+                enabled: ["70s", "80s", "90s", "2000s", "gloss"].indexOf(appSettings.officeScene) >= 0 && appSettings.office3D
+                Label { text: qsTr("3D Zoom") }
+                Slider {
+                    Layout.fillWidth: true
+                    from: 0.5
+                    to: 2.5
+                    stepSize: 0.05
+                    value: appSettings.office3DZoom
+                    onMoved: appSettings.office3DZoom = value
+                }
+                Label { text: Math.round(appSettings.office3DZoom * 100) + "%" }
+            }
+            RowLayout {
                 Label { text: qsTr("Orbit When Idle") }
                 ComboBox {
                     readonly property var minutes: [0, 1, 2, 5, 10, 15, 30]
@@ -136,6 +149,13 @@ ColumnLayout {
                 text: qsTr("Always show the tab bar")
                 checked: appSettings.alwaysShowTabBar
                 onCheckedChanged: appSettings.alwaysShowTabBar = checked
+            }
+            CheckBox {
+                text: qsTr("Reopen tabs at launch")
+                checked: appSettings.reopenTabsAtLaunch
+                onCheckedChanged: appSettings.reopenTabsAtLaunch = checked
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Saves the open tabs when the app quits and opens them again next time.")
             }
             CheckBox {
                 text: qsTr("Secure Keyboard Entry")

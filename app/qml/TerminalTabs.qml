@@ -36,18 +36,19 @@ Item {
     property int editingIndex: -1
 
     /// Tab colours offered in the tab menu (the same set as Cool Retro Term SE).
+    /// `key` is the colour's name in saved tabs (shared with Cool Retro Term SE).
     readonly property var tabColors: [
-        { name: qsTr("Red"), color: "#ff3b30" },
-        { name: qsTr("Orange"), color: "#ff9500" },
-        { name: qsTr("Yellow"), color: "#ffcc00" },
-        { name: qsTr("Green"), color: "#34c759" },
-        { name: qsTr("Teal"), color: "#30b0c7" },
-        { name: qsTr("Blue"), color: "#007aff" },
-        { name: qsTr("Purple"), color: "#af52de" },
-        { name: qsTr("Pink"), color: "#ff2d55" },
-        { name: qsTr("Brown"), color: "#a2845e" },
-        { name: qsTr("Beige"), color: "#d9c9a3" },
-        { name: qsTr("Gray"), color: "#8e8e93" }
+        { key: "Red", name: qsTr("Red"), color: "#ff3b30" },
+        { key: "Orange", name: qsTr("Orange"), color: "#ff9500" },
+        { key: "Yellow", name: qsTr("Yellow"), color: "#ffcc00" },
+        { key: "Green", name: qsTr("Green"), color: "#34c759" },
+        { key: "Teal", name: qsTr("Teal"), color: "#30b0c7" },
+        { key: "Blue", name: qsTr("Blue"), color: "#007aff" },
+        { key: "Purple", name: qsTr("Purple"), color: "#af52de" },
+        { key: "Pink", name: qsTr("Pink"), color: "#ff2d55" },
+        { key: "Brown", name: qsTr("Brown"), color: "#a2845e" },
+        { key: "Beige", name: qsTr("Beige"), color: "#d9c9a3" },
+        { key: "Gray", name: qsTr("Gray"), color: "#8e8e93" }
     ]
 
     function normalizeTitle(rawTitle) {
@@ -70,9 +71,62 @@ Item {
     }
 
     function addTab() {
-        tabsModel.append({ title: "", customTitle: "", userColor: "", programColor: "",
-                           programRed: 0, programGreen: 0, programBlue: 0 })
+        addSavedTab({})
+    }
+
+    /// Opens a tab from a saved one (see appRoot's saved tabs in main.qml):
+    /// its name, colour and profile, with the shell started in its directory.
+    function addSavedTab(tab) {
+        let color = ""
+        if (tab.colorName) {
+            const known = tabColors.find(c => c.key === tab.colorName)
+            if (known)
+                color = known.color
+        }
+        if (color === "" && typeof tab.color === "string" && /^#[0-9a-fA-F]{6}$/.test(tab.color))
+            color = tab.color
+        const profile = typeof tab.profile === "string" && appSettings.getProfileIndexByName(tab.profile) >= 0 ? tab.profile : ""
+        const directory = typeof tab.directory === "string" && fileIO.isDirectory(tab.directory) ? tab.directory : ""
+        tabsModel.append({ title: normalizeTitle(tab.title), customTitle: normalizeTitle(tab.customTitle),
+                           userColor: color, programColor: "",
+                           programRed: 0, programGreen: 0, programBlue: 0,
+                           profile: profile, startDirectory: directory })
         tabBar.currentIndex = tabsModel.count - 1
+    }
+
+    /// The window's tabs in the saved tabs format:
+    /// { name, selected, tabs: [{ title, customTitle, color, colorName, profile, directory }] }
+    function savedTabSet(name) {
+        const tabs = []
+        for (let i = 0; i < tabsModel.count; i++) {
+            const tab = tabsModel.get(i)
+            const saved = { title: displayTitle(tab) }
+            if (tab.customTitle)
+                saved.customTitle = tab.customTitle
+            // Only a colour the user chose; one set by a program is the
+            // program's to set again.
+            if (tab.userColor) {
+                const color = String(tab.userColor).toLowerCase()
+                const known = tabColors.find(c => c.color === color)
+                saved.color = color
+                saved.colorName = known ? known.key : "Custom"
+            }
+            if (tab.profile)
+                saved.profile = tab.profile
+            const terminal = terminalRepeater.itemAt(i)
+            const directory = terminal ? terminal.currentDirectory() : ""
+            if (directory)
+                saved.directory = directory
+            else if (tab.startDirectory)
+                saved.directory = tab.startDirectory
+            tabs.push(saved)
+        }
+        return { name: name, selected: currentIndex, tabs: tabs }
+    }
+
+    /// Gives a tab its own profile; "" goes back to the app's settings.
+    function setTabProfile(index, name) {
+        tabsModel.setProperty(index, "profile", name)
     }
 
     function closeTab(index) {
@@ -148,7 +202,18 @@ Item {
         id: tabsModel
     }
 
-    Component.onCompleted: addTab()
+    Component.onCompleted: {
+        // A window opened from saved tabs (or at launch, with "Reopen tabs
+        // at launch") starts with them; any other with one new tab.
+        const saved = terminalWindow.initialTabs
+        if (saved && Array.isArray(saved.tabs) && saved.tabs.length > 0) {
+            for (let i = 0; i < saved.tabs.length; i++)
+                addSavedTab(saved.tabs[i])
+            tabBar.currentIndex = Math.max(0, Math.min(saved.selected || 0, tabsModel.count - 1))
+        } else {
+            addTab()
+        }
+    }
 
     ColorDialog {
         id: customColorDialog
@@ -187,6 +252,14 @@ Item {
                             readonly property bool colored: colorName !== ""
                             readonly property color fillColor: colored ? colorName : palette.window
                             readonly property bool editing: tabsRoot.editingIndex === index
+                            readonly property string profileName: model.profile
+
+                            // The full title, and the tab's profile if it has its own.
+                            ToolTip.visible: hovered && !editing
+                            ToolTip.delay: 800
+                            ToolTip.text: profileName !== ""
+                                          ? tabsRoot.displayTitle(model) + "\n" + qsTr("Profile: %1").arg(profileName)
+                                          : tabsRoot.displayTitle(model)
 
                             // Coloured tabs are filled: full colour when selected, dimmed otherwise.
                             background: Rectangle {
@@ -243,6 +316,36 @@ Item {
                                             customColorDialog.selectedColor = tabButton.colored ? tabButton.fillColor : "#007aff"
                                             customColorDialog.open()
                                         }
+                                    }
+                                }
+                                // The tab's own look, or the app's settings (the default).
+                                Menu {
+                                    id: tabProfileMenu
+                                    title: qsTr("Profile")
+                                    MenuItem {
+                                        text: qsTr("Default (follows Settings)")
+                                        checkable: true
+                                        checked: tabButton.profileName === ""
+                                        onTriggered: {
+                                            tabsRoot.setTabProfile(tabButton.TabBar.index, "")
+                                            checked = Qt.binding(() => tabButton.profileName === "")
+                                        }
+                                    }
+                                    MenuSeparator {}
+                                    Instantiator {
+                                        model: appSettings.profilesList
+                                        delegate: MenuItem {
+                                            readonly property string profile: model.text
+                                            text: profile
+                                            checkable: true
+                                            checked: tabButton.profileName === profile
+                                            onTriggered: {
+                                                tabsRoot.setTabProfile(tabButton.TabBar.index, profile)
+                                                checked = Qt.binding(() => tabButton.profileName === profile)
+                                            }
+                                        }
+                                        onObjectAdded: (index, object) => tabProfileMenu.insertItem(index + 2, object)
+                                        onObjectRemoved: (index, object) => tabProfileMenu.removeItem(object)
                                     }
                                 }
                                 MenuSeparator {}
@@ -356,8 +459,12 @@ Item {
                 currentIndex: tabBar.currentIndex
 
                 Repeater {
+                    id: terminalRepeater
                     model: tabsModel
                     TerminalContainer {
+                        profileName: model.profile
+                        officeMode: terminalArea.officeMode
+                        startDirectory: model.startDirectory
                         property bool shouldHaveFocus: terminalWindow.active && StackLayout.isCurrentItem && tabsRoot.editingIndex < 0
                         isActive: StackLayout.isCurrentItem
                         onShouldHaveFocusChanged: {
@@ -396,6 +503,7 @@ Item {
                     item.scene = Qt.binding(() => appSettings.officeScene)
                     item.monitor = Qt.binding(() => appSettings.officeMonitor)
                     item.zoom = Qt.binding(() => appSettings.officeZoom)
+                    item.zoomLevel = Qt.binding(() => appSettings.office3DZoom)
                     item.stickyNotes = Qt.binding(() => appSettings.officeStickyNotes)
                     item.idleOrbitMinutes = Qt.binding(() => appSettings.officeIdleOrbit)
                     item.idleOrbitSpeed = Qt.binding(() => appSettings.officeIdleOrbitSpeed)

@@ -157,6 +157,8 @@ struct OfficeRoom: Decodable {
         var positions: [Float]
         var normals: [Float]
         var indices: [UInt32]
+        /// Texture coordinates, two per vertex (v = 0 at the image's top).
+        var uvs: [Float]?
     }
     struct Object: Decodable {
         var shape: String
@@ -175,11 +177,16 @@ struct OfficeRoom: Decodable {
         var live: String?
         /// See-through (glass, water, bubbles), 0 to 1.
         var opacity: Float?
-        /// The triangles of a "mesh" object (the 70s terminal).
+        /// The triangles of a "mesh" object (the 70s terminal, screen glass).
         var mesh: Mesh?
+        /// The glass over the screen: adds only its reflections and
+        /// highlights to the terminal behind it.
+        var glass: Bool?
+        /// The screen's light on the bezel round it, in the glow colour.
+        var halo: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case shape, position, size, rotation, color, roughness, metalness, shadows, texture, emissive, group, live, opacity, mesh
+            case shape, position, size, rotation, color, roughness, metalness, shadows, texture, emissive, group, live, opacity, mesh, glass, halo
             case repeats = "repeat"
         }
     }
@@ -308,6 +315,14 @@ final class OfficeSceneView: SCNView {
     var zoom: OfficeZoom = .desk {
         didSet { if zoom != oldValue { resetView() } }
     }
+    /// The 3D zoom setting: 1 = the view's distance, 2 = twice as close.
+    /// Changing it glides the camera there, keeping where it's looking.
+    var zoomLevel: Float = 1 {
+        didSet {
+            guard zoomLevel != oldValue, let camera = room?.camera else { return }
+            targetDistance = startDistance(camera)
+        }
+    }
 
     var stickyNotes = true {
         didSet { noteNodes.forEach { $0.isHidden = !stickyNotes } }
@@ -422,8 +437,14 @@ final class OfficeSceneView: SCNView {
         didSet { screenNode?.geometry?.firstMaterial?.diffuse.contents = screenTexture }
     }
 
+    /// The screen's halos (white where they glow), tinted with the glow colour.
+    private var haloMaterials: [(material: SCNMaterial, image: NSImage)] = []
+
     var glowColor: NSColor = .white {
-        didSet { glowLight?.color = glowColor }
+        didSet {
+            glowLight?.color = glowColor
+            haloMaterials.forEach { $0.material.emission.contents = Self.tinted($0.image, glowColor) }
+        }
     }
 
     func setRunning(_ running: Bool, framesPerSecond: Int) {
@@ -436,8 +457,12 @@ final class OfficeSceneView: SCNView {
         guard let camera = room?.camera else { return }
         yaw = camera.yaw
         pitch = camera.pitch + zoom.pitchOffset
-        targetDistance = camera.distance * zoom.distanceFactor
+        targetDistance = startDistance(camera)
         updateCamera()
+    }
+
+    private func startDistance(_ camera: OfficeRoom.Camera) -> Float {
+        clamp(camera.distance * zoom.distanceFactor / max(zoomLevel, 0.1), camera.minDistance, camera.maxDistance)
     }
 
     // Idle orbit: after idleOrbitMinutes with no typing or mouse use (0 =
@@ -479,6 +504,18 @@ final class OfficeSceneView: SCNView {
     }
 
     /// SceneKit geometry for a "mesh" object, or nil if its data doesn't add up.
+    /// `image` (white where it glows) in `color`.
+    private static func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return image }
+        return NSImage(size: size, flipped: false) { rect in
+            image.draw(in: rect)
+            color.setFill()
+            rect.fill(using: .multiply)
+            return true
+        }
+    }
+
     private static func geometry(for mesh: OfficeRoom.Mesh) -> SCNGeometry? {
         let count = mesh.positions.count / 3
         guard count > 0, mesh.positions.count % 3 == 0, mesh.normals.count == mesh.positions.count,
@@ -496,7 +533,15 @@ final class OfficeSceneView: SCNView {
         let element = SCNGeometryElement(data: mesh.indices.withUnsafeBufferPointer { Data(buffer: $0) },
                                          primitiveType: .triangles, primitiveCount: mesh.indices.count / 3,
                                          bytesPerIndex: MemoryLayout<UInt32>.size)
-        return SCNGeometry(sources: [vertices, normals], elements: [element])
+        var sources = [vertices, normals]
+        if let uvs = mesh.uvs, uvs.count == count * 2 {
+            // SceneKit's texture coordinates start at the image's top left too.
+            sources.append(SCNGeometrySource(data: uvs.withUnsafeBufferPointer { Data(buffer: $0) },
+                                             semantic: .texcoord, vectorCount: count, usesFloatComponents: true,
+                                             componentsPerVector: 2, bytesPerComponent: MemoryLayout<Float>.size,
+                                             dataOffset: 0, dataStride: MemoryLayout<Float>.size * 2))
+        }
+        return SCNGeometry(sources: sources, elements: [element])
     }
 
     private func build(_ room: OfficeRoom) -> SCNScene {
@@ -505,6 +550,7 @@ final class OfficeSceneView: SCNView {
         noteIDs = [:]
         liveNodes = [:]
         noteParent = scene.rootNode
+        haloMaterials = []
         scene.background.contents = NSColor(hex: room.background)
         var textures: [String: NSImage] = [:]
         func texture(_ name: String) -> NSImage? {
@@ -555,6 +601,22 @@ final class OfficeSceneView: SCNView {
                 material.writesToDepthBuffer = false
             }
             material.metalness.contents = NSNumber(value: object.metalness)
+            if object.glass == true || object.halo == true {
+                // Black, so only the emission (the glass's reflections, the
+                // halo's light) and, for glass, the lights' highlights are
+                // added over what's behind; drawn after it, hiding nothing.
+                // (Not multiplied by the object's colour, which is black.)
+                material.diffuse.contents = NSColor.black
+                material.multiply.contents = NSColor.white
+                material.blendMode = .add
+                material.writesToDepthBuffer = false
+                material.isDoubleSided = false
+            }
+            if object.halo == true, let name = object.texture, let image = texture(name) {
+                material.roughness.contents = NSNumber(value: 1)   // no shine of its own
+                material.emission.contents = Self.tinted(image, glowColor)
+                haloMaterials.append((material, image))
+            }
             geometry.materials = [material]
 
             let node = SCNNode(geometry: geometry)
@@ -565,6 +627,11 @@ final class OfficeSceneView: SCNView {
             if let opacity = object.opacity, opacity < 1 {
                 node.opacity = CGFloat(opacity)
                 node.renderingOrder = 10   // after the solid objects
+            }
+            if object.glass == true {
+                node.renderingOrder = 20   // after the screen and its halo
+            } else if object.halo == true {
+                node.renderingOrder = 15
             }
             if let live = object.live {
                 liveNodes[live] = node

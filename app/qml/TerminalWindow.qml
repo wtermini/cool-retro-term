@@ -42,6 +42,14 @@ ApplicationWindow {
 
     visible: false
 
+    /// Saved tabs to open this window with (see TerminalTabs.qml), or null.
+    property var initialTabs: null
+
+    /// This window's tabs, in the saved tabs format (see main.qml).
+    function savedTabSet(name) {
+        return terminalTabs.savedTabSet(name)
+    }
+
     property bool fullscreen: false
     onFullscreenChanged: visibility = (fullscreen ? Window.FullScreen : Window.Windowed)
 
@@ -131,6 +139,28 @@ ApplicationWindow {
         text: qsTr("Close Tab")
         shortcut: appSettings.isMacOS ? "Meta+W" : "Ctrl+Shift+W"
         onTriggered: terminalTabs.closeTab(terminalTabs.currentIndex)
+    }
+    Action {
+        id: saveTabsAction
+        text: qsTr("Save Tabs…")
+        onTriggered: {
+            saveTabsDialog.profileName = ""
+            saveTabsDialog.show()
+            saveTabsDialog.requestActivate()
+        }
+    }
+    Action {
+        id: reopenTabsAction
+        text: qsTr("Reopen Tabs at Launch")
+        checkable: true
+        checked: appSettings.reopenTabsAtLaunch
+        onTriggered: appSettings.reopenTabsAtLaunch = checked
+    }
+    InsertNameDialog {
+        id: saveTabsDialog
+        title: qsTr("Save Tabs")
+        visible: false
+        onNameSelected: (name) => appRoot.saveTabSet(terminalTabs.savedTabSet(name.trim()))
     }
     Shortcut {
         sequence: appSettings.isMacOS ? "Meta+1" : "Alt+1"

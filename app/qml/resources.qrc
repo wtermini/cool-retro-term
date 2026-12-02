@@ -22,6 +22,8 @@
         <file>SettingsAdvancedTab.qml</file>
         <file>TerminalContainer.qml</file>
         <file>TerminalTabs.qml</file>
+        <file>TabSettings.qml</file>
+        <file>menus/SavedTabsMenu.qml</file>
         <file>images/crt256.png</file>
         <file>OfficeScene.qml</file>
         <file>OfficePicture.qml</file>
@@ -37,6 +39,7 @@
         <file>office/floppy-0.png</file>
         <file>office/floppy-1.png</file>
         <file>office/floppy-2.png</file>
+        <file>office/glass-sheen.png</file>
         <file>office/gloss-aurora.jpg</file>
         <file>office/gloss-sky.jpg</file>
         <file>office/gloss-tiles.png</file>
@@ -85,6 +88,10 @@
         <file>office/poster-synergy.jpg</file>
         <file>office/poster.jpg</file>
         <file>office/raised-floor.png</file>
+        <file>office/screen-halo-296x222-30.png</file>
+        <file>office/screen-halo-296x222-50.png</file>
+        <file>office/screen-halo-470x294-30.png</file>
+        <file>office/screen-halo-470x294-60.png</file>
         <file>office/shag-carpet.jpg</file>
         <file>office/steel-desk.jpg</file>
         <file>office/sticky-green.png</file>

@@ -26,6 +26,8 @@ the Qt app's settings database (QtQuick LocalStorage, a SQLite file under
   in the same steps).
 - **Custom command**: if the Qt app is set to run a custom command instead of
   the shell, so is this one.
+- **Saved tabs** (Shell ▸ Save Tabs…) and the tabs kept by "Reopen tabs at
+  launch" are stored there too, so a set saved in one app opens in the other.
 
 Changes made in the Qt app are picked up when you switch back to this app.
 Only the CRT Effects switch is specific to this app. Like two copies of the
@@ -187,6 +189,18 @@ xattr -dr com.apple.quarantine "Cool Retro Term SE.app"
   A colour picked from the menu always wins over one set by a program.
   **Custom…** (in the tab's right-click menu and Shell ▸ Tab Color) picks
   any colour.
+- **A profile per tab**: right-click a tab ▸ Profile to draw that tab with a
+  different profile (colours, font and every CRT effect). "Default (follows
+  Settings)", which new tabs use, follows the current settings; a tab with
+  its own profile keeps it when the settings change. The tab's tooltip names
+  its profile.
+- **Saved tabs**: Shell ▸ Save Tabs… (Shift-Cmd-S) saves the window's tabs
+  under a name: each tab's name, colour, profile and working directory.
+  Shell ▸ Open Saved Tabs opens a set in a new window, and its Delete
+  submenu removes one. With Shell ▸ Reopen Tabs at Launch (also in Settings
+  ▸ General, off by default), the open windows and tabs are saved on quit
+  and opened again at the next launch (unless `-e` or `--workdir` is
+  given). The format is shared with the Qt app (see `SavedTabs.swift`).
 
 ## The office desk: sticky notes, calendar and an MCP server
 
@@ -344,4 +358,5 @@ counterpart here:
 ## Not done yet
 
 - A confirmation before closing a window with a running process.
-- Tabs and their names and colours aren't restored after quitting.
+- Scrollback isn't kept when tabs are saved or reopened, only each tab's
+  name, colour, profile and directory.

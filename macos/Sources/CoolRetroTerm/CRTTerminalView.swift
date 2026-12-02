@@ -335,6 +335,17 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         ProfileStore.shared.officeScene != .off && !officeActive
     }
 
+    /// In office mode (3D room or picture) the monitor has a real bezel, so
+    /// the CRT effect doesn't draw its own frame: no frame size and no
+    /// shine. Screen curvature stays as the profile sets it.
+    private var crtFrameSize: Float {
+        ProfileStore.shared.officeScene != .off ? 0 : Float(profile.frameSize * 0.05)
+    }
+
+    private var crtFrameShininess: Float {
+        ProfileStore.shared.officeScene != .off ? 0 : Float(profile.frameShininess * 0.5)
+    }
+
     /// Whether the program in the terminal is receiving mouse events
     /// (mouse reporting), in which case the pointer is an arrow.
     var programUsesMouse: Bool {
@@ -345,9 +356,13 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         fontEntry = profile.fontSource == 0 ? FontLibrary.shared.entry(for: profile.fontName) : nil
         var font = FontLibrary.shared.font(for: profile, pointSize: fontSize)
         // Font width stretches the glyphs (and so the cells) horizontally.
+        // A font matrix is the whole size (a matrix of 1 is a 1 point font),
+        // so it carries the point size too; a matrix of just the width made
+        // the Apple ][ and Commodore PET profiles' text about 1 point tall.
         if abs(profile.fontWidth - 1) > 0.001 {
-            let matrix = AffineTransform(scaleByX: CGFloat(min(max(profile.fontWidth, 0.5), 1.5)), byY: 1)
-            font = NSFont(descriptor: font.fontDescriptor.withMatrix(matrix), size: fontSize) ?? font
+            let width = CGFloat(min(max(profile.fontWidth, 0.5), 1.5))
+            let size = font.pointSize
+            font = NSFont(descriptor: font.fontDescriptor, textTransform: AffineTransform(scaleByX: size * width, byY: size)) ?? font
         }
         if terminal.font != font { terminal.font = font }
         let spacing = 1 + CGFloat(min(max(profile.lineSpacing, 0), 1))
@@ -392,6 +407,7 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         officeView.show(officeActive ? store.officeScene : .off, monitor: store.officeMonitor)
         officeView.lookAround = store.officeLookAround
         officeView.zoom = store.officeZoom
+        officeView.zoomLevel = Float(store.office3DZoom)
         officeView.idleOrbitMinutes = store.officeIdleOrbit
         officeView.idleOrbitSpeed = store.officeIdleOrbitSpeed
         officeView.stickyNotes = store.officeStickyNotes
@@ -691,6 +707,9 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
     /// with CRT_SNAPSHOT_PATH set, saves a PNG of the rendered screen a few
     /// seconds after launch, and quits afterwards if CRT_SNAPSHOT_QUIT=1.
     private func writeDebugSnapshot(renderer: CRTRenderer, uniforms: CRTUniforms, size: CGSize) {
+        if let directory = CIHooks.value("CRT_BLINK_CHECK_DIR") {
+            writeBlinkCheck(to: directory)
+        }
         guard let path = CIHooks.value("CRT_SNAPSHOT_PATH") else { return }
         let image = officeActive
             ? officeView.snapshot().cgImage(forProposedRect: nil, context: nil, hints: nil)
@@ -709,6 +728,51 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         }
         if CIHooks.value("CRT_SNAPSHOT_QUIT") == "1" {
             NSApp.terminate(nil)
+        }
+    }
+
+    /// For CI: captures the terminal (before the CRT effects) with the cursor
+    /// in each half of a blink, both ways captureTerminal can, and saves them
+    /// as blink-<way>-<on|off>.png. Matching "on" and "off" images mean the
+    /// cursor can't blink.
+    private func writeBlinkCheck(to directory: String) {
+        let size = terminal.bounds.size
+        let width = max(Int(size.width.rounded()), 1), height = max(Int(size.height.rounded()), 1)
+        let carets = terminal.subviews.filter { String(describing: type(of: $0)) == "CaretView" }
+        NSLog("cool-retro-term: blink check: %d caret view(s), hidden: %@", carets.count,
+              carets.map { $0.isHidden ? "yes" : "no" }.joined(separator: ","))
+        let savedPhase = cursorBlinkVisible
+        defer { cursorBlinkVisible = savedPhase }
+        for visible in [true, false] {
+            cursorBlinkVisible = visible
+            let phase = visible ? "on" : "off"
+
+            if let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                       space: CGColorSpaceCreateDeviceRGB(),
+                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) {
+                context.setFillColor(CGColor(gray: 0, alpha: 1))
+                context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                terminal.displayIgnoringOpacity(terminal.bounds, in: NSGraphicsContext(cgContext: context, flipped: false))
+                drawCursor(in: context)
+                if let image = context.makeImage(),
+                   let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("blink-display-\(phase).png"))
+                }
+            }
+            if let rep = terminal.bitmapImageRepForCachingDisplay(in: terminal.bounds) {
+                terminal.cacheDisplay(in: terminal.bounds, to: rep)
+                if let context = NSGraphicsContext(bitmapImageRep: rep)?.cgContext {
+                    // The rep may have more pixels than points.
+                    context.saveGState()
+                    context.scaleBy(x: CGFloat(rep.pixelsWide) / max(size.width, 1),
+                                    y: CGFloat(rep.pixelsHigh) / max(size.height, 1))
+                    drawCursor(in: context)
+                    context.restoreGState()
+                }
+                if let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("blink-cache-\(phase).png"))
+                }
+            }
         }
     }
 
@@ -733,6 +797,35 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         return context.makeImage()
     }
 
+    /// Draws the cursor into a capture of the terminal (in its points, not
+    /// flipped). SwiftTerm draws its cursor in a layer of its own, which a
+    /// capture leaves out, so the CRT image had no cursor at all. Its caret
+    /// view still says where the cursor is: in the terminal while the
+    /// cursor is shown, sized to the cell under it. Nothing is drawn in the
+    /// "off" half of a blink.
+    private func drawCursor(in context: CGContext) {
+        guard cursorBlinkVisible,
+              let caret = terminal.subviews.first(where: { String(describing: type(of: $0)) == "CaretView" }),
+              caret.superview === terminal, !caret.isHidden else { return }
+        let cell = caret.frame
+        guard cell.width > 0, cell.height > 0 else { return }
+        let rect: CGRect
+        switch terminal.programCursorStyle ?? terminal.userCursorStyle {
+        case .blinkBar, .steadyBar:
+            rect = CGRect(x: cell.minX, y: cell.minY, width: max(1.5, cell.height * 0.1), height: cell.height)
+        case .blinkUnderline, .steadyUnderline:
+            rect = CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: max(1.5, cell.height * 0.12))
+        default:
+            rect = cell
+        }
+        context.saveGState()
+        // Inverted, so a character under a block cursor still shows.
+        context.setBlendMode(.difference)
+        context.setFillColor(terminal.caretColor.usingColorSpace(.deviceRGB)?.cgColor ?? CGColor(gray: 1, alpha: 1))
+        context.fill(rect)
+        context.restoreGState()
+    }
+
     private func captureTerminal(into renderer: CRTRenderer) {
         let size = terminal.bounds.size
         guard size.width >= 1, size.height >= 1 else { return }
@@ -742,11 +835,7 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
 
         // Leave SwiftTerm's scroll bar out of the CRT image; it's still
         // there for the mouse, just not drawn on the "glass".
-        var hidden = terminal.subviews.filter { $0 is NSScroller && !$0.isHidden }
-        // In the "off" half of a cursor blink, leave the caret out too.
-        if !cursorBlinkVisible {
-            hidden += terminal.subviews.filter { String(describing: type(of: $0)) == "CaretView" && !$0.isHidden }
-        }
+        let hidden = terminal.subviews.filter { $0 is NSScroller && !$0.isHidden }
 
         // Apple silicon: draw straight into memory the GPU reads (no copy).
         if let context = renderer.beginContentCapture(width: width, height: height) {
@@ -757,6 +846,7 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
             capturing = true
             hidden.forEach { $0.isHidden = true }
             terminal.displayIgnoringOpacity(terminal.bounds, in: NSGraphicsContext(cgContext: context, flipped: false))
+            drawCursor(in: context)
             hidden.forEach { $0.isHidden = false }
             capturing = false
             renderer.endContentCapture()
@@ -776,6 +866,12 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         capturing = true
         hidden.forEach { $0.isHidden = true }
         terminal.cacheDisplay(in: terminal.bounds, to: snapshot)
+        if let context = NSGraphicsContext(bitmapImageRep: snapshot)?.cgContext {
+            context.saveGState()
+            context.scaleBy(x: scale, y: scale)
+            drawCursor(in: context)
+            context.restoreGState()
+        }
         hidden.forEach { $0.isHidden = false }
         capturing = false
 
@@ -795,6 +891,12 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
             let tint = RGB(Float(accent.redComponent), Float(accent.greenComponent), Float(accent.blueComponent))
             let frame = p.effectiveFrameColor
             u.frameColor = opaque(frame + (tint * 0.85 - frame) * 0.7)
+        }
+        // In office mode the monitor's bezel is the frame: what's outside the
+        // curved picture is the tube's dark edge, not the profile's frame
+        // colour (white for the Apple ][, which showed as a white ring).
+        if ProfileStore.shared.officeScene != .off {
+            u.frameColor = SIMD4(0, 0, 0, 1)
         }
 
         // Where the terminal sits on the screen, in UV space (origin top left).
@@ -830,11 +932,11 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         u.burnInTime = 1 / lint(0.16, 1.6, Float(p.burnIn))
 
         u.screenCurvature = Float(p.screenCurvature * 0.6)
-        u.frameSize = Float(p.frameSize * 0.05)
+        u.frameSize = crtFrameSize
         u.rgbShift = Float(p.rgbShift) * 4 / viewSize.x
         u.bloom = Float(p.bloom * 2.5)
         u.brightness = lint(0.5, 1.5, Float(p.brightness))
-        u.frameShininess = Float(p.frameShininess * 0.5)
+        u.frameShininess = crtFrameShininess
         u.screenRadius = Float(p.screenRadiusPoints)
         u.ambientLight = Float(p.ambientLight)
         return u
@@ -872,7 +974,7 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         let point = overlay.convert(event.locationInWindow, from: nil)
         let uv = screenUV ?? SIMD2<Float>(Float(point.x / size.width), Float(1 - point.y / size.height))
         let distorted = CRTRenderer.distort(uv, curvature: Float(profile.screenCurvature * 0.6),
-                                            frameSize: Float(profile.frameSize * 0.05))
+                                            frameSize: crtFrameSize)
         let local = NSPoint(x: CGFloat(distorted.x) * size.width, y: (1 - CGFloat(distorted.y)) * size.height)
         let location = overlay.convert(local, to: nil)
         return NSEvent.mouseEvent(

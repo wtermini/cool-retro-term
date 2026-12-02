@@ -114,9 +114,14 @@ jobs:
 
       - name: Update rolling tag
         if: startsWith(github.ref, 'refs/heads/')
+        # The checkout keeps no credentials, so this push gets the job's
+        # token itself (only here).
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           git tag -f rolling
-          git push -f origin rolling
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" rolling
 
       - name: Publish rolling release
         if: startsWith(github.ref, 'refs/heads/')

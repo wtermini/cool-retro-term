@@ -44,7 +44,8 @@ View3D {
     // False if the room has a smooth mesh (the 70s terminal) and this Qt
     // can't draw one (ProceduralMesh needs Qt 6.6); the picture is shown instead.
     property bool meshFailed: false
-    readonly property bool meshesSupported: !meshFailed || !(room.objects || []).some(o => o.shape === "mesh")
+    // The screen glass is skipped without meshes; anything else needs them.
+    readonly property bool meshesSupported: !meshFailed || !(room.objects || []).some(o => o.shape === "mesh" && !o.glass)
     /// The item shown on the monitor's screen (the terminal).
     property Item screenItem
     /// Seconds, for the gentle camera drift.
@@ -118,7 +119,14 @@ View3D {
     property string zoom: "desk"
     // Computed here rather than in bindings, so a change of zoom always
     // uses the new value.
-    function zoomFactor() { return pictureView ? 1 : zoom === "close" ? 0.55 : zoom === "room" ? 1.9 : 1 }
+    /// The 3D zoom setting: 1 = the view's distance, 2 = twice as close.
+    property real zoomLevel: 1
+    function zoomFactor() {
+        return pictureView ? 1 : (zoom === "close" ? 0.55 : zoom === "room" ? 1.9 : 1) / Math.max(zoomLevel, 0.1)
+    }
+    // Glide to the new distance, keeping where the camera's looking.
+    onZoomLevelChanged: if (viewInfo && !pictureView)
+        distance = clamp(viewInfo.distance * zoomFactor(), viewInfo.minDistance, viewInfo.maxDistance)
     function zoomPitch() { return !pictureView && zoom === "room" ? -8 : 0 }
     onZoomChanged: resetView()
     /// Show the room straight on, as in the 2D picture (used to render it).
@@ -142,7 +150,8 @@ View3D {
             return
         yaw = viewInfo.yaw
         pitch = viewInfo.pitch + zoomPitch()
-        distance = viewInfo.distance * zoomFactor()
+        distance = pictureView ? viewInfo.distance * zoomFactor()
+                               : clamp(viewInfo.distance * zoomFactor(), viewInfo.minDistance, viewInfo.maxDistance)
     }
     Behavior on distance { NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
     Behavior on pitch { enabled: !orbit.active; NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
@@ -151,15 +160,28 @@ View3D {
 
     function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), hi) }
 
+    function setRoom(text) {
+        view.room = JSON.parse(text)
+        view.resetView()
+    }
+
     function load() {
+        const url = Qt.resolvedUrl("office/office-" + scene + "-" + monitor + ".json")
+        // In the app, read the bundled file through C++ (QML may not read
+        // local files itself). The picture renderer runs without the app, so
+        // it falls back to XMLHttpRequest with QML_XHR_ALLOW_FILE_READ set.
+        if (typeof fileIO !== "undefined") {
+            const text = fileIO.readResource(url.toString())
+            if (text)
+                view.setRoom(text)
+            return
+        }
         const request = new XMLHttpRequest()
         request.onreadystatechange = function() {
-            if (request.readyState === XMLHttpRequest.DONE && request.responseText) {
-                view.room = JSON.parse(request.responseText)
-                view.resetView()
-            }
+            if (request.readyState === XMLHttpRequest.DONE && request.responseText)
+                view.setRoom(request.responseText)
         }
-        request.open("GET", Qt.resolvedUrl("office/office-" + scene + "-" + monitor + ".json"))
+        request.open("GET", url)
         request.send()
     }
     onSceneChanged: load()
@@ -189,6 +211,13 @@ View3D {
         }
         mesh.positions = positions
         mesh.normals = normals
+        if (data.uvs && data.uvs.length === count * 2) {
+            // The scene files have v = 0 at the image's top; here it's the bottom.
+            let uvs = []
+            for (let i = 0; i < count; ++i)
+                uvs.push(Qt.vector2d(data.uvs[2 * i], 1 - data.uvs[2 * i + 1]))
+            mesh.uv0s = uvs
+        }
         mesh.indexes = data.indices.filter(i => Number.isInteger(i) && i >= 0 && i < count)
         return mesh
     }
@@ -313,11 +342,19 @@ View3D {
                 baseColor: object.modelData.color
                 // See-through objects (glass, water, bubbles).
                 opacity: object.modelData.opacity !== undefined ? object.modelData.opacity : 1
+                // The screen glass: black, so only its reflections (the sheen
+                // texture, as emission) and highlights brighten the terminal.
+                blendMode: object.modelData.glass || object.modelData.halo ? PrincipledMaterial.Screen
+                                                                            : PrincipledMaterial.SourceOver
+                specularAmount: object.modelData.glass ? 1 : object.modelData.halo ? 0 : 0.5
                 roughness: object.modelData.roughness
                 metalness: object.modelData.metalness
                 baseColorMap: object.liveFace ? liveTexture : object.modelData.texture ? texture : null
                 emissiveMap: object.modelData.emissive && object.modelData.texture ? texture : null
-                emissiveFactor: object.modelData.emissive
+                // The screen's halo glows in the glow colour (the profile's text colour).
+                emissiveFactor: object.modelData.halo
+                                ? Qt.vector3d(view.glowColor.r, view.glowColor.g, view.glowColor.b)
+                                : object.modelData.emissive
                                 ? Qt.vector3d(Qt.color(object.modelData.emissive).r, Qt.color(object.modelData.emissive).g,
                                               Qt.color(object.modelData.emissive).b)
                                 : Qt.vector3d(0, 0, 0)

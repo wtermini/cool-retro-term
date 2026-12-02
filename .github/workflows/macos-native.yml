@@ -54,9 +54,10 @@ jobs:
           # "profile|office scene|monitor|3D (1) or picture (0)".
           for entry in "Monochrome Green|||1" "Default Amber|||1" "IBM VGA 8x16|||1" \
                        "Default Amber|80s|wide|1" "Monochrome Green|90s|standard|1" "Default Amber|90s|wide|0" \
-                       "Default Amber|2000s|wide|1" "Monochrome Green|gloss|wide|1" "Default Amber|70s|standard|1"; do
+                       "Default Amber|2000s|wide|1" "Monochrome Green|gloss|wide|1" "Default Amber|70s|standard|1" \
+                       "Apple ][|||1" "Apple ][|80s|standard|1" "Commodore PET|||1"; do
             IFS='|' read -r profile scene monitor office3d <<< "$entry"
-            name=$(echo "$profile" | tr ' ' '-')${scene:+-office-$scene-$monitor}
+            name=$(echo "$profile" | tr ' ' '-' | tr -d '[]')${scene:+-office-$scene-$monitor}
             [ "$office3d" = 0 ] && name="$name-2d"
             out="$PWD/screenshots/$name.png"
             export CRT_PROFILE="$profile" CRT_OFFICE_SCENE="$scene" CRT_OFFICE_3D="$office3d" CRT_OFFICE_MONITOR="$monitor" \
@@ -78,6 +79,34 @@ jobs:
           done
           exit $status
 
+      - name: Cursor blink check
+        # Captures the terminal with the cursor on and off (as the CRT image
+        # is captured); identical pictures mean the cursor can't blink.
+        if: always()
+        run: |
+          APP_BIN="macos/build/Cool Retro Term SE.app/Contents/MacOS/CoolRetroTerm"
+          [ -x "$APP_BIN" ] || exit 0
+          mkdir -p screenshots/blink
+          CRT_PROFILE="Default Amber" CRT_BLINK_CHECK_DIR="$PWD/screenshots/blink" \
+            CRT_SNAPSHOT_PATH="$PWD/screenshots/blink/crt.png" CRT_SNAPSHOT_QUIT=1 \
+            "$APP_BIN" > screenshots/blink/log.txt 2>&1 &
+          pid=$!
+          for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          grep -i "blink\|error" screenshots/blink/log.txt || true
+          ls -la screenshots/blink
+          status=0
+          for way in display cache; do
+            on=screenshots/blink/blink-$way-on.png off=screenshots/blink/blink-$way-off.png
+            if [ ! -f "$on" ] || [ ! -f "$off" ]; then echo "::error::no $way blink pictures"; status=1
+            elif cmp -s "$on" "$off"; then echo "::warning::$way capture: the cursor looks the same on and off"
+            else echo "$way capture: the cursor blinks"; fi
+          done
+          cmp -s screenshots/blink/blink-display-on.png screenshots/blink/blink-display-off.png \
+            && { echo "::error::the captured CRT image can't show the cursor blinking"; status=1; }
+          exit $status
+
       - name: Settings window screenshots
         if: always()
         run: |
@@ -96,7 +125,7 @@ jobs:
         # without downloading the artifact.
         if: always()
         run: |
-          for png in screenshots/*.png; do
+          for png in screenshots/*.png screenshots/blink/blink-display-*.png; do
             [ -f "$png" ] || continue
             sips -Z 720 -s format jpeg -s formatOptions 60 "$png" --out "$RUNNER_TEMP/preview.jpg" > /dev/null
             echo "PREVIEW-BEGIN $(basename "$png" .png)"

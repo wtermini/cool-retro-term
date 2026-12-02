@@ -29,6 +29,27 @@ ShaderTerminal {
     signal sessionFinished()
     signal tabColorRequested(string spec)
 
+    /// The tab's own profile, by name; "" follows the app's settings.
+    property string profileName: ""
+    /// Office mode is on in this window (no CRT frame; see TabSettings.qml).
+    property bool officeMode: false
+    /// Where the shell starts; "" uses the --workdir option.
+    property string startDirectory: ""
+
+    /// The settings this tab is drawn with. Named like the app's settings
+    /// on purpose: everything inside the tab reads `appSettings` and gets
+    /// these, which follow the tab's own profile if it has one.
+    property TabSettings appSettings: TabSettings {
+        base: appRoot.appSettings
+        profileName: mainShader.profileName
+        officeMode: mainShader.officeMode
+    }
+
+    /// The shell's current directory (of the program in front), or "".
+    function currentDirectory() {
+        return terminal.currentDirectory()
+    }
+
     property bool loadBloomEffect: appSettings.bloom > 0 || appSettings._frameShininess > 0
 
     id: mainShader
@@ -47,6 +68,7 @@ ShaderTerminal {
         id: terminal
         anchors.fill: parent
         isActive: mainShader.isActive
+        startDirectory: mainShader.startDirectory
         onSessionFinished: mainShader.sessionFinished()
         onTabColorRequested: (spec) => mainShader.tabColorRequested(spec)
     }

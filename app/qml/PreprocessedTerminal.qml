@@ -42,6 +42,14 @@ Item{
     property alias title: ksession.title
     property alias kterminal: kterminal
     property bool isActive: false
+    /// Where the shell starts (a saved tab's directory); "" uses --workdir.
+    property string startDirectory: ""
+
+    /// The current directory of the program in front (normally the shell),
+    /// or "" if it can't be found.
+    function currentDirectory() {
+        return ksession.currentDir || ""
+    }
 
     property size terminalSize: kterminal.terminalSize
     property size fontMetrics: kterminal.fontMetrics
@@ -216,19 +224,32 @@ Item{
                 ksession.setArgs(["-i", "-l"]);
             }
 
-            if (workdir)
+            if (terminalContainer.startDirectory)
+                ksession.initialWorkingDirectory = terminalContainer.startDirectory;
+            else if (workdir)
                 ksession.initialWorkingDirectory = workdir;
 
             ksession.startShellProgram();
             forceActiveFocus();
         }
-        Component.onCompleted: {
-            appSettings.fontManager.terminalFontChanged.connect(handleFontChanged);
-            appSettings.fontManager.refresh()
-            startSession();
+        // The font comes from the tab's font manager, which changes when
+        // the tab is given its own profile (see TabSettings.qml).
+        Connections {
+            target: appSettings.fontManager
+            function onTerminalFontChanged(fontFamily, pixelSize, lineSpacing, screenScaling, fontWidth, fallbackFontFamily, lowResolutionFont) {
+                kterminal.handleFontChanged(fontFamily, pixelSize, lineSpacing, screenScaling, fontWidth, fallbackFontFamily, lowResolutionFont)
+            }
         }
-        Component.onDestruction: {
-            appSettings.fontManager.terminalFontChanged.disconnect(handleFontChanged);
+        Connections {
+            target: appSettings
+            function onFontManagerChanged() { Qt.callLater(kterminal.refreshFont) }
+        }
+        function refreshFont() {
+            appSettings.fontManager.refresh()
+        }
+        Component.onCompleted: {
+            refreshFont()
+            startSession();
         }
     }
 

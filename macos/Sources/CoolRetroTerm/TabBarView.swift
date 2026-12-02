@@ -41,6 +41,9 @@ final class TabBarView: NSView, NSTextFieldDelegate {
         var color: NSColor?
         /// The name to start editing from (the custom name, if any).
         var editableTitle: String
+        /// Shown when the pointer rests on the tab: the full title, and the
+        /// tab's profile if it has its own.
+        var toolTip: String = ""
     }
 
     static let height: CGFloat = 30
@@ -52,6 +55,7 @@ final class TabBarView: NSView, NSTextFieldDelegate {
             if items != oldValue {
                 needsDisplay = true
                 rebuildAccessibility()
+                rebuildToolTips()
             }
         }
     }
@@ -75,6 +79,9 @@ final class TabBarView: NSView, NSTextFieldDelegate {
     private var editor: NSTextField?
     private var editingIndex: Int?
     private var accessibilityTabs: [TabAccessibilityElement] = []
+    /// The tooltips' text. A string given as a tooltip's owner supplies the
+    /// text itself; they're kept here so they live as long as the tooltips.
+    private var toolTipTexts: [NSString] = []
 
     private let barColor = NSColor(white: 0.07, alpha: 1)
     private let tabColor = NSColor(white: 0.12, alpha: 1)
@@ -402,6 +409,17 @@ final class TabBarView: NSView, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         rebuildAccessibility()
+        rebuildToolTips()
+    }
+
+    // MARK: Tooltips
+
+    private func rebuildToolTips() {
+        removeAllToolTips()
+        toolTipTexts = items.map { $0.toolTip as NSString }
+        for (index, text) in toolTipTexts.enumerated() where text.length > 0 {
+            _ = addToolTip(tabRect(index), owner: text, userData: nil)
+        }
     }
 }
 

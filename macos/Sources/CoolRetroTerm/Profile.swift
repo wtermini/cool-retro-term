@@ -258,10 +258,12 @@ final class ProfileStore {
     private(set) var sharedOffice3D = true
     private(set) var sharedOfficeMonitor = OfficeMonitor.wide
     private(set) var sharedOfficeZoom = OfficeZoom.desk
+    private(set) var sharedOffice3DZoom = 1.0
     private(set) var sharedOfficeStickyNotes = true
     private(set) var sharedOfficeIdleOrbit = 5
     private(set) var sharedOfficeIdleOrbitSpeed = OfficeOrbitSpeed.normal
     private(set) var sharedOfficeLookAround = true
+    private(set) var sharedReopenTabsAtLaunch = false
 
     private init() {
         let exported = AppResources.decodeJSONArray(from: "profiles.json") ?? []
@@ -280,6 +282,12 @@ final class ProfileStore {
 
     var profiles: [Profile] { builtins + customProfiles }
     var builtinProfiles: [Profile] { builtins }
+
+    /// A built-in or custom profile, by name (a tab's own profile).
+    func profile(named name: String?) -> Profile? {
+        guard let name, !name.isEmpty else { return nil }
+        return profiles.first { $0.name == name }
+    }
 
     /// Re-reads the Qt app's settings, e.g. after it was changed there.
     func reload(notifying: Bool = true) {
@@ -327,6 +335,7 @@ final class ProfileStore {
         if let b = settings["office3D"] as? Bool { sharedOffice3D = b }
         sharedOfficeMonitor = settings["officeMonitor"] as? String == "standard" ? .standard : .wide
         sharedOfficeZoom = (settings["officeZoom"] as? String).flatMap(OfficeZoom.init(rawValue:)) ?? .desk
+        if let n = settings["office3DZoom"] as? NSNumber { sharedOffice3DZoom = Self.clampedOffice3DZoom(n.doubleValue) }
         if let b = settings["officeStickyNotes"] as? Bool { sharedOfficeStickyNotes = b }
         if let n = settings["officeIdleOrbit"] as? NSNumber { sharedOfficeIdleOrbit = min(max(n.intValue, 0), 60) }
         sharedOfficeIdleOrbitSpeed = (settings["officeIdleOrbitSpeed"] as? String).flatMap(OfficeOrbitSpeed.init(rawValue:)) ?? .normal
@@ -335,6 +344,7 @@ final class ProfileStore {
             sharedOfficeMonitor = monitor   // used for CI screenshots
         }
         if let b = settings["officeLookAround"] as? Bool { sharedOfficeLookAround = b }
+        if let b = settings["reopenTabsAtLaunch"] as? Bool { sharedReopenTabsAtLaunch = b }
         if let override = CIHooks.value("CRT_OFFICE_3D") {
             sharedOffice3D = override != "0"   // used for CI screenshots
         }
@@ -566,6 +576,18 @@ final class ProfileStore {
         set { sharedOfficeZoom = newValue; writeAppSetting("officeZoom", newValue.rawValue) }
     }
 
+    /// Office mode in 3D: how far the camera is zoomed in, on top of the
+    /// view (1 = as the view sets it, 2 = twice as close). Shared with the Qt app.
+    var office3DZoom: Double {
+        get { sharedOffice3DZoom }
+        set { sharedOffice3DZoom = Self.clampedOffice3DZoom(newValue); writeAppSetting("office3DZoom", sharedOffice3DZoom) }
+    }
+
+    static let office3DZoomRange = 0.5...2.5
+    private static func clampedOffice3DZoom(_ value: Double) -> Double {
+        value.isFinite ? min(max(value, office3DZoomRange.lowerBound), office3DZoomRange.upperBound) : 1
+    }
+
     /// Sticky notes on the monitor and walls in office mode. Shared with the Qt app.
     var officeStickyNotes: Bool {
         get { sharedOfficeStickyNotes }
@@ -588,6 +610,13 @@ final class ProfileStore {
     var officeLookAround: Bool {
         get { sharedOfficeLookAround }
         set { sharedOfficeLookAround = newValue; writeAppSetting("officeLookAround", newValue) }
+    }
+
+    /// Save the open tabs on quit and open them again at the next launch.
+    /// Shared with the Qt app.
+    var reopenTabsAtLaunch: Bool {
+        get { sharedReopenTabsAtLaunch }
+        set { sharedReopenTabsAtLaunch = newValue; writeAppSetting("reopenTabsAtLaunch", newValue) }
     }
 
     /// Stop animating the effects a few seconds after the last activity.
