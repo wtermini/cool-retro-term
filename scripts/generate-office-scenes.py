@@ -964,14 +964,28 @@ def add_monitor(sc, mon, casing, casing_dark, sticky_notes=()):
         sc.box((-13, chin, sz - 0.4), (7, 1.2, 0.3), casing_dark)
         sc.box((14, chin, sz - 0.3), (3, 1.6, 0.8), casing_dark)
         sc.sphere((10, chin, sz - 0.3), (0.8, 0.8, 0.8), "#30ff60", emissive="#30ff60", shadows=False)
-    top_border = mon.top - (sy + mon.h / 2)   # bezel above the screen
-    size = min(5.5, top_border - 0.8)
+    # Bezel notes go between the black surround and the top of the casing
+    # (the surround stands proud of the bezel, so a note overlapping it
+    # would have the surround poking through it), leaving room for the tilt.
+    surround = 1.5 if mon is WIDE else 1.3
+    band_bottom = sy + mon.h / 2 + surround + 0.3
+    band_top = mon.top - 0.3
+    size = min(5.5, (band_top - band_bottom) / 1.08)
+    bezel_y = (band_bottom + band_top) / 2
+    bezel_z = sz - 0.45
+    if size < 4.5:
+        # Too narrow a band (the 4:3 monitor): a bigger note overlapping the
+        # surround, stuck on in front of it.
+        top_border = mon.top - (sy + mon.h / 2)
+        size = min(5.5, top_border - 0.8)
+        bezel_y = sy + mon.h / 2 + top_border / 2
+        bezel_z = sz - 0.22
     textures = list(sticky_notes) + [None, None]
-    bezel_y = sy + mon.h / 2 + top_border / 2
-    sc.spot("bezel-left", (-mon.w / 2 + size / 2 + 1, bezel_y, sz - 0.45), size, (0, 0, 4), textures[0])
-    sc.spot("right-side", (mon.half_width + 0.05, sy - 4, sz - 5), 6, (0, 90, -5), textures[1])
-    sc.spot("bezel-right", (mon.w / 2 - size / 2 - 1, bezel_y, sz - 0.45), size, (0, 0, -3))
-    sc.spot("left-side", (-mon.half_width - 0.05, sy - 2, sz - 8), 6, (0, -90, 4))
+    sc.spot("bezel-left", (-mon.w / 2 + size / 2 + 1, bezel_y, bezel_z), size, (0, 0, 4), textures[0])
+    # Side notes stay on the bezel's sides (the casing behind is narrower).
+    sc.spot("right-side", (mon.half_width + 0.05, sy - 4, sz - 4.3), 6, (0, 90, -5), textures[1])
+    sc.spot("bezel-right", (mon.w / 2 - size / 2 - 1, bezel_y, bezel_z), size, (0, 0, -3))
+    sc.spot("left-side", (-mon.half_width - 0.05, sy - 2, sz - 4.3), 6, (0, -90, 4))
 
 
 def add_keyboard(sc, base, tex):
@@ -1136,9 +1150,11 @@ def room_90s(out, rng, mon):
     sc.sphere((80, DESK_Y + 27.5, -61), (8, 1.5, 8), "#fff6e0", emissive="#fff0d0", shadows=False)
     sc.lights.append({"type": "point", "position": [80, DESK_Y + 24, -58], "color": "#fff0d8",
                       "intensity": 0.6, "range": 90})
-    for x in (-mon.half_width - 7, mon.half_width + 7):
-        sc.box((x, DESK_Y + 7, -40), (9, 14, 11), "#d2ccb8", roughness=0.5)
-        sc.cylinder((x, DESK_Y + 9, -34.4), 5, 0.4, "#8c8674", rotation=(90, 0, 0), roughness=0.8)
+    # The speakers stand back beside the monitor, clear of the mouse, its
+    # cable and the paper (which come forward of them).
+    for x in (-mon.half_width - 6, mon.half_width + 6):
+        sc.box((x, DESK_Y + 7, -63), (9, 14, 11), "#d2ccb8", roughness=0.5)
+        sc.cylinder((x, DESK_Y + 9, -57.4), 5, 0.4, "#8c8674", rotation=(90, 0, 0), roughness=0.8)
     add_keyboard(sc, "#bebcb4", t_keys)
 
     # Calendar, memos and a note pinned to the partitions.
