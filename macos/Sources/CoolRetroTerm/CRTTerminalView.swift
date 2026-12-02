@@ -356,9 +356,13 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         fontEntry = profile.fontSource == 0 ? FontLibrary.shared.entry(for: profile.fontName) : nil
         var font = FontLibrary.shared.font(for: profile, pointSize: fontSize)
         // Font width stretches the glyphs (and so the cells) horizontally.
+        // A font matrix is the whole size (a matrix of 1 is a 1 point font),
+        // so it carries the point size too; a matrix of just the width made
+        // the Apple ][ and Commodore PET profiles' text about 1 point tall.
         if abs(profile.fontWidth - 1) > 0.001 {
-            let matrix = AffineTransform(scaleByX: CGFloat(min(max(profile.fontWidth, 0.5), 1.5)), byY: 1)
-            font = NSFont(descriptor: font.fontDescriptor.withMatrix(matrix), size: fontSize) ?? font
+            let width = CGFloat(min(max(profile.fontWidth, 0.5), 1.5))
+            let size = font.pointSize
+            font = NSFont(descriptor: font.fontDescriptor, textTransform: AffineTransform(scaleByX: size * width, byY: size)) ?? font
         }
         if terminal.font != font { terminal.font = font }
         let spacing = 1 + CGFloat(min(max(profile.lineSpacing, 0), 1))
@@ -887,6 +891,12 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
             let tint = RGB(Float(accent.redComponent), Float(accent.greenComponent), Float(accent.blueComponent))
             let frame = p.effectiveFrameColor
             u.frameColor = opaque(frame + (tint * 0.85 - frame) * 0.7)
+        }
+        // In office mode the monitor's bezel is the frame: what's outside the
+        // curved picture is the tube's dark edge, not the profile's frame
+        // colour (white for the Apple ][, which showed as a white ring).
+        if ProfileStore.shared.officeScene != .off {
+            u.frameColor = SIMD4(0, 0, 0, 1)
         }
 
         // Where the terminal sits on the screen, in UV space (origin top left).

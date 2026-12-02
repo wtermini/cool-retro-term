@@ -103,7 +103,8 @@ QtObject {
 
     readonly property string _backgroundColor: own ? pick("backgroundColor", "#000000") : base._backgroundColor
     readonly property string _fontColor: own ? pick("fontColor", "#ff8100") : base._fontColor
-    readonly property string _frameColor: own ? pick("frameColor", "#ffffff") : base._frameColor
+    // In office mode, outside the curved picture is the tube's dark edge.
+    readonly property string _frameColor: officeMode ? "#000000" : own ? pick("frameColor", "#ffffff") : base._frameColor
     readonly property real saturationColor: own ? pick("saturationColor", 0.25) : base.saturationColor
     // The same formulas as ApplicationSettings.qml.
     readonly property string saturatedColor: Utils.mix(Utils.strToColor(_fontColor), Utils.strToColor("#FFFFFF"), (saturationColor * 0.5))
