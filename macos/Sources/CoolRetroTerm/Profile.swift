@@ -262,6 +262,7 @@ final class ProfileStore {
     private(set) var sharedOfficeIdleOrbit = 5
     private(set) var sharedOfficeIdleOrbitSpeed = OfficeOrbitSpeed.normal
     private(set) var sharedOfficeLookAround = true
+    private(set) var sharedReopenTabsAtLaunch = false
 
     private init() {
         let exported = AppResources.decodeJSONArray(from: "profiles.json") ?? []
@@ -280,6 +281,12 @@ final class ProfileStore {
 
     var profiles: [Profile] { builtins + customProfiles }
     var builtinProfiles: [Profile] { builtins }
+
+    /// A built-in or custom profile, by name (a tab's own profile).
+    func profile(named name: String?) -> Profile? {
+        guard let name, !name.isEmpty else { return nil }
+        return profiles.first { $0.name == name }
+    }
 
     /// Re-reads the Qt app's settings, e.g. after it was changed there.
     func reload(notifying: Bool = true) {
@@ -335,6 +342,7 @@ final class ProfileStore {
             sharedOfficeMonitor = monitor   // used for CI screenshots
         }
         if let b = settings["officeLookAround"] as? Bool { sharedOfficeLookAround = b }
+        if let b = settings["reopenTabsAtLaunch"] as? Bool { sharedReopenTabsAtLaunch = b }
         if let override = CIHooks.value("CRT_OFFICE_3D") {
             sharedOffice3D = override != "0"   // used for CI screenshots
         }
@@ -588,6 +596,13 @@ final class ProfileStore {
     var officeLookAround: Bool {
         get { sharedOfficeLookAround }
         set { sharedOfficeLookAround = newValue; writeAppSetting("officeLookAround", newValue) }
+    }
+
+    /// Save the open tabs on quit and open them again at the next launch.
+    /// Shared with the Qt app.
+    var reopenTabsAtLaunch: Bool {
+        get { sharedReopenTabsAtLaunch }
+        set { sharedReopenTabsAtLaunch = newValue; writeAppSetting("reopenTabsAtLaunch", newValue) }
     }
 
     /// Stop animating the effects a few seconds after the last activity.

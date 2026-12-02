@@ -49,6 +49,16 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     private var programTabRGB: [Double] = [0, 0, 0]
     var tabColor: NSColor? { userTabColor ?? programTabColor }
 
+    /// A profile chosen for this tab alone (its name), or nil to follow the
+    /// app's settings like every other tab.
+    private(set) var profileName: String?
+
+    /// The look this tab is drawn with: its own profile, if it still exists,
+    /// otherwise the current settings.
+    var profile: Profile {
+        ProfileStore.shared.profile(named: profileName) ?? ProfileStore.shared.current
+    }
+
     private var appearanceObserver: NSObjectProtocol?
 
     init(frame: NSRect) {
@@ -65,11 +75,13 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         appearanceObserver = NotificationCenter.default.addObserver(
             forName: .terminalAppearanceDidChange, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                let store = ProfileStore.shared
-                self?.crtView.update(profile: store.current, effectsEnabled: store.effectsEnabled, zoom: store.zoom)
-            }
+            MainActor.assumeIsolated { self?.applyAppearance() }
         }
+    }
+
+    private func applyAppearance() {
+        let store = ProfileStore.shared
+        crtView.update(profile: profile, effectsEnabled: store.effectsEnabled, zoom: store.zoom)
     }
 
     deinit {
@@ -174,6 +186,56 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         tabColorName = color == nil ? nil : name
         crtView.accentColor = tabColor
         onChange?()
+    }
+
+    /// Gives the tab its own profile; nil goes back to the app's settings.
+    func setProfile(_ name: String?) {
+        profileName = (name?.isEmpty ?? true) ? nil : name
+        applyAppearance()
+        onChange?()
+    }
+
+    // MARK: Saving
+
+    /// The shell's working directory: asked of the system, or else the last
+    /// one the shell reported (OSC 7).
+    var currentDirectory: String? {
+        if let process = crtView.terminal.process,
+           let path = workingDirectory(ofProcess: process.shellPid) {
+            return path
+        }
+        return directory?.path
+    }
+
+    /// The tab as Save Tabs… and "Reopen tabs at launch" store it.
+    var savedTab: SavedTab {
+        var tab = SavedTab()
+        tab.title = title
+        tab.customTitle = customTitle
+        // Only a colour the user chose: one set by a program is the
+        // program's to set again.
+        if let userTabColor, let name = tabColorName {
+            tab.color = SavedTabsStore.hex(userTabColor)
+            tab.colorName = name
+        }
+        tab.profile = profileName
+        tab.directory = currentDirectory
+        return tab
+    }
+
+    /// Restores a saved tab's name, colour and profile. (Its directory is
+    /// where the shell is started; see TerminalWindowController.restore.)
+    func apply(_ tab: SavedTab) {
+        if !tab.title.isEmpty { programTitle = tab.title }
+        customTitle = tab.customTitle
+        if let name = tab.colorName, let color = TabColorPalette.color(named: name) {
+            setTabColor(color, name: name)
+        } else if let hex = tab.color, let color = SavedTabsStore.color(hex: hex) {
+            setTabColor(color, name: "Custom")
+        }
+        // A profile this app doesn't have (say, a custom one made in the
+        // other app) means the default.
+        setProfile(ProfileStore.shared.profile(named: tab.profile)?.name)
     }
 
     private func applyProgramTabColor(_ sequence: TabColorSequence) {

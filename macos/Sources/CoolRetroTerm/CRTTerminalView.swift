@@ -335,6 +335,17 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         ProfileStore.shared.officeScene != .off && !officeActive
     }
 
+    /// In office mode (3D room or picture) the monitor has a real bezel, so
+    /// the CRT effect doesn't draw its own frame: no frame size and no
+    /// shine. Screen curvature stays as the profile sets it.
+    private var crtFrameSize: Float {
+        ProfileStore.shared.officeScene != .off ? 0 : Float(profile.frameSize * 0.05)
+    }
+
+    private var crtFrameShininess: Float {
+        ProfileStore.shared.officeScene != .off ? 0 : Float(profile.frameShininess * 0.5)
+    }
+
     /// Whether the program in the terminal is receiving mouse events
     /// (mouse reporting), in which case the pointer is an arrow.
     var programUsesMouse: Bool {
@@ -830,11 +841,11 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         u.burnInTime = 1 / lint(0.16, 1.6, Float(p.burnIn))
 
         u.screenCurvature = Float(p.screenCurvature * 0.6)
-        u.frameSize = Float(p.frameSize * 0.05)
+        u.frameSize = crtFrameSize
         u.rgbShift = Float(p.rgbShift) * 4 / viewSize.x
         u.bloom = Float(p.bloom * 2.5)
         u.brightness = lint(0.5, 1.5, Float(p.brightness))
-        u.frameShininess = Float(p.frameShininess * 0.5)
+        u.frameShininess = crtFrameShininess
         u.screenRadius = Float(p.screenRadiusPoints)
         u.ambientLight = Float(p.ambientLight)
         return u
@@ -872,7 +883,7 @@ final class CRTTerminalView: NSView, MTKViewDelegate {
         let point = overlay.convert(event.locationInWindow, from: nil)
         let uv = screenUV ?? SIMD2<Float>(Float(point.x / size.width), Float(1 - point.y / size.height))
         let distorted = CRTRenderer.distort(uv, curvature: Float(profile.screenCurvature * 0.6),
-                                            frameSize: Float(profile.frameSize * 0.05))
+                                            frameSize: crtFrameSize)
         let local = NSPoint(x: CGFloat(distorted.x) * size.width, y: (1 - CGFloat(distorted.y)) * size.height)
         let location = overlay.convert(local, to: nil)
         return NSEvent.mouseEvent(

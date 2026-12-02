@@ -2,6 +2,8 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     private var controllers: [TerminalWindowController] = []
+    /// Shell ▸ Open Saved Tabs, rebuilt each time it opens.
+    private lazy var savedTabsMenu = NSMenu(title: "Open Saved Tabs")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Load settings and fonts before any window exists.
@@ -17,7 +19,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 FileHandle.standardError.write(Data("cool-retro-term: no profile named \"\(name)\"\n".utf8))
             }
         }
-        let controller = openWindow(command: options.command, directory: options.workdir)
+        // "Reopen tabs at launch": the windows open when the app last quit,
+        // unless a command or directory was given on the command line.
+        var restored: [TerminalWindowController] = []
+        if ProfileStore.shared.reopenTabsAtLaunch && !ProfileStore.useDefaultSettings
+            && options.command == nil && options.workdir == nil {
+            restored = SavedTabsStore.lastSession.map { openWindow(restoring: $0) }
+        }
+        let controller = restored.first ?? openWindow(command: options.command, directory: options.workdir)
         if options.fullscreen {
             controller.window?.toggleFullScreen(nil)
         }
@@ -40,10 +49,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// With "Reopen tabs at launch" on, saves every window's tabs for the
+    /// next launch.
+    func applicationWillTerminate(_ notification: Notification) {
+        guard ProfileStore.shared.reopenTabsAtLaunch, !ProfileStore.useDefaultSettings else { return }
+        let sets: [SavedTabSet] = MainActor.assumeIsolated {
+            controllers.map { $0.savedTabSet(named: "") }.filter { !$0.tabs.isEmpty }
+        }
+        SavedTabsStore.setLastSession(sets)
+    }
+
     // MARK: Windows and tabs
 
     @discardableResult
-    private func openWindow(command: [String]? = nil, directory: String? = nil) -> TerminalWindowController {
+    private func openWindow(command: [String]? = nil, directory: String? = nil,
+                            restoring saved: SavedTabSet? = nil) -> TerminalWindowController {
         let controller = TerminalWindowController()
         controller.onClose = { [weak self] closed in
             self?.controllers.removeAll { $0 === closed }
@@ -59,7 +79,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         controller.showWindow(nil)
         window.makeKeyAndOrderFront(nil)
-        controller.addSession(command: command, directory: directory)
+        if let saved, !saved.tabs.isEmpty {
+            controller.restore(saved)
+        } else {
+            controller.addSession(command: command, directory: directory)
+        }
         return controller
     }
 
@@ -137,6 +161,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @MainActor @objc func colorPanelChanged(_ sender: NSColorPanel) {
         colorPanelTarget?.setTabColor(sender.color, name: "Custom")
+    }
+
+    // MARK: Saved tabs
+
+    /// Saves the front window's tabs under a name (shared with the Qt app).
+    @MainActor @objc func saveTabs(_ sender: Any?) {
+        guard let controller = frontController, let window = controller.window else { return }
+        let field = NSTextField(string: "")
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        field.placeholderString = "Name"
+        let alert = NSAlert()
+        alert.messageText = "Save Tabs"
+        alert.informativeText = "Saves this window's tabs: their names, colours, profiles and directories. "
+            + "Saving with the name of an existing set replaces it."
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak controller] response in
+            MainActor.assumeIsolated {
+                let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard response == .alertFirstButtonReturn, !name.isEmpty, let controller else { return }
+                SavedTabsStore.save(controller.savedTabSet(named: name))
+            }
+        }
+    }
+
+    /// Opens a saved set's tabs in a new window.
+    @MainActor @objc func openSavedTabs(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String,
+              let set = SavedTabsStore.savedSets.first(where: { $0.name == name }) else { return }
+        openWindow(restoring: set)
+    }
+
+    @MainActor @objc func deleteSavedTabs(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        SavedTabsStore.deleteSet(named: name)
+    }
+
+    @objc func toggleReopenTabsAtLaunch(_ sender: Any?) {
+        ProfileStore.shared.reopenTabsAtLaunch.toggle()
+    }
+
+    /// Shell ▸ Open Saved Tabs: one item per set, and Delete ▸ to remove one.
+    private func rebuildSavedTabsMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let sets = SavedTabsStore.savedSets
+        if sets.isEmpty {
+            let none = NSMenuItem(title: "No Saved Tabs", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+            return
+        }
+        for set in sets {
+            let count = set.tabs.count == 1 ? "1 tab" : "\(set.tabs.count) tabs"
+            let entry = item("\(set.name) (\(count))", #selector(openSavedTabs(_:)))
+            entry.representedObject = set.name
+            menu.addItem(entry)
+        }
+        menu.addItem(.separator())
+        let delete = NSMenu(title: "Delete")
+        for set in sets {
+            let entry = item(set.name, #selector(deleteSavedTabs(_:)))
+            entry.representedObject = set.name
+            delete.addItem(entry)
+        }
+        menu.addItem(withTitle: "Delete", action: nil, keyEquivalent: "").submenu = delete
     }
 
     // MARK: Appearance
@@ -236,6 +327,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// Rebuilds View ▸ Profile, since the Qt app may have added profiles.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === savedTabsMenu {
+            rebuildSavedTabsMenu(menu)
+            return
+        }
         menu.removeAllItems()
         let store = ProfileStore.shared
         for profile in store.builtinProfiles {
@@ -267,10 +362,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case #selector(selectProfile(_:)):
             let name = ProfileStore.shared.current.name
             menuItem.state = !name.isEmpty && (menuItem.representedObject as? String) == name ? .on : .off
-        case #selector(renameTab(_:)), #selector(closeTab(_:)):
+        case #selector(renameTab(_:)), #selector(closeTab(_:)), #selector(saveTabs(_:)):
             return frontController != nil
         case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)):
             return (frontController?.sessions.count ?? 0) > 1
+        case #selector(toggleReopenTabsAtLaunch(_:)):
+            menuItem.state = ProfileStore.shared.reopenTabsAtLaunch ? .on : .off
         case #selector(toggleAlwaysShowTabBar(_:)):
             menuItem.state = ProfileStore.shared.alwaysShowTabBar ? .on : .off
         case #selector(chooseTabColor(_:)):
@@ -407,6 +504,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         tabColors.addItem(.separator())
         tabColors.addItem(item("Custom…", #selector(chooseCustomTabColor(_:))))
         shell.addItem(withTitle: "Tab Color", action: nil, keyEquivalent: "").submenu = tabColors
+        shell.addItem(.separator())
+        shell.addItem(item("Save Tabs…", #selector(saveTabs(_:)), "s", [.command, .shift]))
+        savedTabsMenu.delegate = self
+        shell.addItem(withTitle: "Open Saved Tabs", action: nil, keyEquivalent: "").submenu = savedTabsMenu
+        shell.addItem(item("Reopen Tabs at Launch", #selector(toggleReopenTabsAtLaunch(_:))))
         shell.addItem(.separator())
         shell.addItem(item("Close Tab", #selector(closeTab(_:)), "w"))
         shell.addItem(item("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]))
